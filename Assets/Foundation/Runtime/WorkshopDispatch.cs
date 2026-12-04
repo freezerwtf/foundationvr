@@ -15,7 +15,7 @@ namespace Freezer.Foundation
 
         };
         int signedOrders;
-        bool orderAccepted,unreadableSlot,restoredBackup,pendingBackup;
+        bool orderAccepted,restoredBackup;
         static readonly string[] FieldTasks={"Bench repair - Mark and cut a 35-75 cm rail.","Guard rail - Weld two steel lengths together.","Masonry plinth - Join three bricks with the trowel."};
         string OrderHint=>signedOrders<Orders.Length?FieldTasks[signedOrders]:"All work orders signed";
 
@@ -134,15 +134,13 @@ namespace Freezer.Foundation
             if(signedOrders>=Orders.Length)return;
             if(!orderAccepted)
             {
-                bool wasPaused=tutorialPaused;
+
                 orderAccepted=true;tutorialPaused=tutorial>=0;
-                if(!TrySaveWorkshop()){orderAccepted=false;tutorialPaused=wasPaused;AlertMenu(notice);return;}
                 showOrderInField=true;CloseMenuUI();Tell(OrderHint);return;
             }
             if(!InspectOrder()){AlertMenu(InspectionNote());return;}
             signedOrders++;orderAccepted=false;
-            if(!TrySaveWorkshop()){signedOrders--;orderAccepted=true;AlertMenu(notice);return;}
-            DrawMenuPage();AlertMenu(signedOrders==Orders.Length?"Workshop certified. All four orders signed and saved.":"Inspection passed. Work signed and saved.");
+            DrawMenuPage();AlertMenu("Inspection passed.");
         }
 
         void DispatchHeader(string title,string sub,int backTab=0)
@@ -168,63 +166,7 @@ namespace Freezer.Foundation
             SheetButton(menuPage,"RETURN TO SITE","Return to site",done?28:400,355,300,58,()=>{tutorialPaused=tutorial>=0;showOrderInField=true;CloseMenuUI();});
         }
 
-        void DrawWorkshops()
-        {
-            Fill(menuPage,"Site register",0,0,800,438,Paper);
-            BookText(menuPage,"Register heading","Workshop register",28,16,550,63,44,PaperInk,true);
-            SheetButton(menuPage,"BACK","Shift book",627,24,142,44,()=>{menuTab=0;DrawMenuPage();});
-            BookText(menuPage,"Register note","Switching sites saves your current work.",29,83,737,34,19,Pencil);
-            for(int i=0;i<3;i++){
-                int slot=i;float y=140+i*90;
-                string path=SlotPath(i);bool exists=File.Exists(path);
-                Fill(menuPage,"Entry rule",28,y,744,1,PaperRule);
-                BookText(menuPage,"Site","Workshop "+(i+1),29,y+6,245,40,27,PaperInk,true);
-                string state=exists?"Saved "+File.GetLastWriteTime(path).ToString("d MMM, HH:mm"):"Empty site";
-                BookText(menuPage,"Save date",(i==workshopSlot?"Current � ":"")+state,30,y+43,367,32,17,Pencil);
-                SheetButton(menuPage,exists?"LOAD":"START HERE",exists?"Load site":"Start here",413,y+14,157,56,()=>ChooseWorkshop(slot,false),true);
-                if(File.Exists(path+".bak"))SheetButton(menuPage,"USE BACKUP","Use backup",601,y+14,165,56,()=>ChooseWorkshop(slot,true));
-            }
-        }
-
-        void ChooseWorkshop(int slot,bool backup)
-        {
-            if(slot==workshopSlot && (backup || File.Exists(SavePath))){
-                pendingBackup=backup;menuTab=7;DrawMenuPage();
-                return;
-            }
-            SwitchWorkshop(slot,backup);
-        }
-
-        void DrawReloadConfirmation()
-        {
-            DispatchHeader("Reload this site?","WORKSHOP "+(workshopSlot+1));
-            Label(menuPage,"Reload source",pendingBackup?"Restore the previous backup":"Return to the last save",26,170,745,58,28,UiCream,FontStyle.Bold);
-            Label(menuPage,"Reload effect","Loading replaces the work currently on site. Any changes since that save will be lost.",26,245,745,75,21,UiMute);
-            UiButton(menuPage,"KEEP WORKING",26,349,301,55,()=>{menuTab=6;DrawMenuPage();},true);
-            UiButton(menuPage,"RELOAD SITE",347,349,301,55,()=>SwitchWorkshop(workshopSlot,pendingBackup));
-        }
-
-        void SwitchWorkshop(int slot,bool backup)
-        {
-            if(slot!=workshopSlot && !unreadableSlot && !TrySaveWorkshop()){AlertMenu(notice);return;}
-            if(File.Exists(SlotPath(slot)) || backup)
-            {
-                if(!ReadWorkshop(slot,backup)){AlertMenu(notice);return;}
-            }
-            else if(slot!=workshopSlot)
-            {
-                // Reserve the empty slot before replacing the current in-memory world.
-                try{
-                    Directory.CreateDirectory(Path.GetDirectoryName(SlotPath(slot)));
-                    var temporary=SlotPath(slot)+".new";
-                    File.WriteAllText(temporary,JsonUtility.ToJson(new WorldData()));
-                    File.Move(temporary,SlotPath(slot));
-                }
-                catch(System.Exception e) when(e is IOException || e is System.UnauthorizedAccessException){AlertMenu("Could not create workshop. Current site kept.");return;}
-                ResetWorkshop();SelectSlot(slot);unreadableSlot=restoredBackup=false;
-            }
-            else if(!TrySaveWorkshop()){AlertMenu(notice);return;}
-            menuTab=0;DrawMenuPage();AlertMenu("Workshop "+(slot+1)+" ready.");
-        }
+        void DrawWorkshops()=>DrawSlotList(false);
+        void DrawReloadConfirmation()=>DrawSlotList(false);
     }
 }

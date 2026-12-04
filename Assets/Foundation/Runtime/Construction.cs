@@ -176,10 +176,10 @@ namespace Freezer.Foundation
             for(int i=0;i<count;i++)if(!existing || !materialDeliveryHits[i].transform.IsChildOf(existing.transform))return false;
             return true;
         }
-        void UpdateSpawnGhost(RaycastHit? hit)
+        void UpdateSpawnGhost(RaycastHit? hit,bool overPanel=false)
         {
             if(!spawnSelected || !spawnGhost)return;
-            bool isUI=hit.HasValue && hit.Value.collider.transform.IsChildOf(workMenu);
+            bool isUI=overPanel || (hit.HasValue && hit.Value.collider.transform.IsChildOf(workMenu));
             spawnGhostValid=!isUI && SpawnPlacement(hit,out spawnGhostPosition);
             spawnGhost.SetActive(!isUI);
             if(!hit.HasValue && rightAim)spawnGhost.transform.position=rightAim.position+rightAim.forward*UseDistance-spawnGhostOffset;
@@ -560,7 +560,7 @@ namespace Freezer.Foundation
             center=origin;return true;
         }
 
-        sealed class PlacedNail { public SiteObject Nail,Board,Backing; public Vector3 LocalPoint,LocalNormal; public int Strikes; public float DriveProgress; }
+        sealed class PlacedNail { public SiteObject Nail,Board,Backing; public bool ExplicitBacking; public Vector3 LocalPoint,LocalNormal,LocalDriveAxis; public int Strikes; public float DriveProgress; }
         readonly Dictionary<string,PlacedNail> placedNails=new();
         bool hammerHeadKnown; float nextHammerStrike;
         Vector3 lastRightStrike,lastLeftStrike,lastClaw,pullStart;
@@ -587,7 +587,7 @@ namespace Freezer.Foundation
             if(!best)return TryGrabMountedScrew(hand,ref slot);
             Take(best,ref slot);return true;
         }
-        Vector3 FastenerAxis(PlacedNail nail)=>nail.Board.transform.TransformDirection(nail.LocalNormal).normalized;
+        Vector3 FastenerAxis(PlacedNail nail)=>nail.Board.transform.TransformDirection(nail.LocalDriveAxis.sqrMagnitude>.5f?nail.LocalDriveAxis:nail.LocalNormal).normalized;
         Vector3 FastenerHead(PlacedNail nail)=>nail.Nail.transform.position+FastenerAxis(nail)*(nail.Nail.Extents.y*.5f);
         Vector3 NailFaceNormal(SiteObject board,Vector3 local)
         {
@@ -598,43 +598,94 @@ namespace Freezer.Foundation
         }
         void UpdatePlacedNailPose(PlacedNail nail)
         {
-            var normal=nail.Board.transform.TransformDirection(nail.LocalNormal).normalized;
+            var normal=FastenerAxis(nail);
             var mark=nail.Board.transform.TransformPoint(nail.LocalPoint);
-            nail.Nail.transform.SetPositionAndRotation(mark+normal*(.030f-(nail.Nail.Stock==StockKind.Screw?nail.DriveProgress*.061f:nail.Strikes*.018f)),Quaternion.FromToRotation(Vector3.up,normal)*Quaternion.AngleAxis(nail.DriveProgress*720f,Vector3.up));
+            float length=nail.Nail.Extents.y, exposed=nail.Nail.Stock==StockKind.Screw?.001f:.008f;
+            float progress=nail.Nail.Stock==StockKind.Screw?nail.DriveProgress:nail.Strikes/3f;
+            float depth=Mathf.Lerp(.0025f,Mathf.Max(.003f,length-exposed),progress);
+            nail.Nail.transform.SetPositionAndRotation(mark+normal*(length*.5f-depth),Quaternion.FromToRotation(Vector3.up,normal)*Quaternion.AngleAxis(nail.DriveProgress*720f,Vector3.up));
         }
         bool TrySeatHeldNail(ref SiteObject slot)
         {
             var nail=slot;if(!nail || nail.IsTool || (nail.Stock!=StockKind.Nail && nail.Stock!=StockKind.Screw) || placedNails.ContainsKey(nail.Id))return false;
             var tip=nail.transform.position-nail.transform.up*(nail.Extents.y*.5f);
-            SiteObject best=null;Vector3 bestPoint=default,bestNormal=default;float nearest=.035f*.035f;
+            SiteObject best=null;Vector3 bestPoint=default,bestNormal=default,bestAxis=default;float nearest=float.PositiveInfinity;
             foreach(var board in pieces){
-                if(!IsTimberStock(board.Stock) || board==nail || TouchesUncured(board))continue;
-                var marks=board.FastenerTargets.Any(center=>(board.transform.TransformPoint(center)-tip).sqrMagnitude<.035f*.035f)
-                    ?board.FastenerTargets:board.Marks;
-                foreach(var mark in marks){
-                    var normal=NailFaceNormal(board,mark);if(normal==Vector3.zero)continue;
-                    float d=(board.transform.TransformPoint(mark)-tip).sqrMagnitude;
-                    if(d>=nearest || placedNails.Values.Any(n=>n.Board==board && (n.LocalPoint-mark).sqrMagnitude<.018f*.018f))continue;
-                    nearest=d;best=board;bestPoint=mark;bestNormal=normal;
+                if(!board || !board.gameObject.activeInHierarchy || !IsFastenerStock(board.Stock) || TouchesUncured(board))continue;
+                var localTip=board.transform.InverseTransformPoint(tip);
+                var outward=board.transform.InverseTransformDirection(nail.transform.up);
+                if(!TryFastenerFace(board.Extents,localTip,outward,out var contact,out var normal,out float rank))continue;
+                if(rank>=nearest)continue;
+                // Circle and ordinary pencil marks are placement aids, not requirements.
+                var point=contact;
+                if(!SnapTargets(board.FastenerTargets,.024f,ref point))SnapTargets(board.Marks,.014f,ref point);
+                if(Occupied(point))continue;
+                nearest=rank;best=board;bestPoint=point;bestNormal=normal;bestAxis=outward.normalized;
+                bool Occupied(Vector3 probe)=>placedNails.Values.Any(n=>n.Board==board &&
+                    (n.LocalPoint-probe).sqrMagnitude<.016f*.016f);
+                bool SnapTargets(IEnumerable<Vector3> targets,float radius,ref Vector3 selection)
+                {
+                    bool snapped=false;float bestDistance=radius*radius;
+                    foreach(var mark in targets){
+                        if(NailFaceNormal(board,mark)!=normal)continue;
+                        var candidate=mark-normal*Vector3.Dot(mark-contact,normal);
+                        float distance=(candidate-contact).sqrMagnitude;
+                        if(distance>=bestDistance || Occupied(candidate))continue;
+                        bestDistance=distance;selection=candidate;snapped=true;
+                    }
+                    return snapped;
                 }
             }
             if(!best){blockedSeating.Remove(nail);return false;}
             if(blockedSeating.Contains(nail))return false;
             Release(ref slot);nail.Body.isKinematic=true;nail.Body.detectCollisions=false;
-            var placed=new PlacedNail{Nail=nail,Board=best,LocalPoint=bestPoint,LocalNormal=bestNormal};
+            var placed=new PlacedNail{Nail=nail,Board=best,LocalPoint=bestPoint,LocalNormal=bestNormal,LocalDriveAxis=bestAxis};
             placedNails.Add(nail.Id,placed);UpdatePlacedNailPose(placed);crewRevision++;Feedback(.12f);return true;
         }
-        SiteObject NailBacking(PlacedNail nail)=>FindFastenerBacking(nail.Board,nail.LocalPoint,nail.LocalNormal,nail.Nail.Stock==StockKind.Screw,nail.Nail.Extents.y,true);
-        SiteObject FindFastenerBacking(SiteObject a,Vector3 point,Vector3 normal,bool precise,float length,bool includeLinked=false)
+        static bool IsFastenerStock(StockKind kind)=>
+            IsTimberStock(kind) || IsSteelStock(kind) || kind==StockKind.Drywall || kind==StockKind.Brick;
+
+        // Test each face in stock-local space: alignment, tip distance and
+        // face bounds are independent of how the panel was rotated in the world.
+        static bool TryFastenerFace(Vector3 extents,Vector3 tip,Vector3 outward,out Vector3 contact,out Vector3 normal,out float rank)
+        {
+            contact=normal=default;rank=float.PositiveInfinity;
+            var half=extents*.5f;
+            for(int i=0;i<3;i++){
+                float alignment=Mathf.Abs(outward[i]);if(alignment<.50f)continue;
+                float sign=Mathf.Sign(outward[i]), face=half[i]*sign;
+                float gap=(tip[i]-face)*sign;
+                if(gap<-.009f || gap>.013f)continue;
+                var probe=tip-outward*(gap/alignment);
+                int j=(i+1)%3,k=(i+2)%3;
+                if(Mathf.Abs(probe[j])>half[j]+.004f || Mathf.Abs(probe[k])>half[k]+.004f)continue;
+                float cost=Mathf.Abs(gap)+.015f*(1f-alignment);
+                if(cost>=rank)continue;
+                rank=cost;normal=Vector3.zero;normal[i]=sign;
+                contact=probe;contact[i]=face;
+                contact[j]=Mathf.Clamp(contact[j],-half[j],half[j]);contact[k]=Mathf.Clamp(contact[k],-half[k],half[k]);
+            }
+            return rank<float.PositiveInfinity;
+        }
+        SiteObject NailBacking(PlacedNail nail)=>FindFastenerBacking(nail.Board,nail.LocalPoint,nail.LocalNormal,nail.Nail.Stock==StockKind.Screw,nail.Nail.Extents.y,true,nail.LocalDriveAxis);
+        SiteObject FindFastenerBacking(SiteObject a,Vector3 point,Vector3 normal,bool precise,float length,bool includeLinked=false,Vector3 driveAxis=default)
         {
             if(!a || TouchesUncured(a))return null;
-            var h=a.Extents*.5f;float thickness=2*(Mathf.Abs(normal.x)*h.x+Mathf.Abs(normal.y)*h.y+Mathf.Abs(normal.z)*h.z);
-            if(precise && thickness>length-.006f)return null;
-            var underside=a.transform.TransformPoint(point-normal*(thickness+(precise?-.002f:.003f)));
+            var h=a.Extents*.5f;
+            var axis=driveAxis.sqrMagnitude>.5f?driveAxis.normalized:normal;
+            float thickness=float.PositiveInfinity;
+            for(int i=0;i<3;i++){
+                if(Mathf.Abs(axis[i])<.0001f)continue;
+                float from=point[i],far=-Mathf.Sign(axis[i])*h[i];
+                float t=(from-far)/axis[i];
+                if(t>=0)thickness=Mathf.Min(thickness,t);
+            }
+            if(thickness<.001f || thickness>length-(precise?.005f:.012f))return null;
+            var underside=a.transform.TransformPoint(point-axis*(thickness+.003f));
             foreach(var b in pieces){
-                if(b==a || !IsTimberStock(b.Stock) || TouchesUncured(b) || (!includeLinked && joints.Any(j=>(j.A==a.Id&&j.B==b.Id)||(j.A==b.Id&&j.B==a.Id))))continue;
+                if(!b || b==a || !b.gameObject.activeInHierarchy || !IsFastenerStock(b.Stock) || TouchesUncured(b) || (!includeLinked && joints.Any(j=>(j.A==a.Id&&j.B==b.Id)||(j.A==b.Id&&j.B==a.Id))))continue;
                 var collider=b.GetComponentInChildren<Collider>();if(!collider || !collider.enabled)continue;
-                float tolerance=precise?.009f:.025f;
+                float tolerance=precise?.007f:.009f;
                 if((collider.ClosestPoint(underside)-underside).sqrMagnitude<tolerance*tolerance)return b;
             }
             return null;
@@ -694,13 +745,24 @@ namespace Freezer.Foundation
                 if(Vector3.Dot(delta,-axis)<.009f || Vector3.Dot(from-target,axis)<-.012f)continue;
                 float along=Mathf.Clamp01(Vector3.Dot(target-from,delta)/delta.sqrMagnitude);
                 if((from+along*delta-target).sqrMagnitude>.037f*.037f)continue;
-                var backing=NailBacking(nail);if(!backing || item==backing || joints.Count>=2000)continue;
-                nail.Strikes++;nail.Backing=backing;UpdatePlacedNailPose(nail);crewRevision++;
+                var backing=NailBacking(nail);if(backing && item==backing)continue;
+                nail.Strikes++;UpdatePlacedNailPose(nail);crewRevision++;
                 nextHammerStrike=Time.unscaledTime+.15f;PlayHammerImpact(target);Feedback(.30f);
-                if(nail.Strikes==3){EnsureFastenerJoint(nail.Board,backing);Tell("Timber fastened.");}
+                if(nail.Strikes==3)CompleteFastener(nail,backing,"Nail driven.");
                 return;
             }
         }
+        void CompleteFastener(PlacedNail fastener,SiteObject backing,string message)
+        {
+            fastener.ExplicitBacking=true;
+            if(backing && (joints.Count<2000 || joints.Any(j=>SameFastenerPair(j,fastener.Board,backing)))){
+                fastener.Backing=backing;
+                EnsureFastenerJoint(fastener.Board,backing);
+                Tell("Pieces fastened together.");
+            }else{fastener.Backing=null;Tell(message);}
+        }
+        SiteObject AttachedFastenerBacking(PlacedNail fastener)=>
+            fastener.ExplicitBacking?fastener.Backing:NailBacking(fastener);
         void EnsureFastenerJoint(SiteObject board,SiteObject backing)
         {
             if(!joints.Any(j=>SameFastenerPair(j,board,backing)))Link(board,backing);
@@ -735,12 +797,12 @@ namespace Freezer.Foundation
         }
         void ExtractNail(PlacedNail nail)
         {
-            var a=nail.Board;var b=nail.Backing?nail.Backing:NailBacking(nail);
+            var a=nail.Board;var b=AttachedFastenerBacking(nail);
             var axis=FastenerAxis(nail);var target=nail.Nail;
             placedNails.Remove(target.Id);
             if(nail.Strikes==3 && b && !placedNails.Values.Any(x=>x.Strikes==3 && x.Board && x.Nail && (
-                (x.Board==a && (x.Backing?x.Backing:NailBacking(x))==b) ||
-                (x.Board==b && (x.Backing?x.Backing:NailBacking(x))==a)))){
+                (x.Board==a && AttachedFastenerBacking(x)==b) ||
+                (x.Board==b && AttachedFastenerBacking(x)==a)))){
                 int index=joints.FindIndex(j=>SameFastenerPair(j,a,b));
                 if(index>=0){
                     // Link creates the component on A, which may be the other board after loading.
@@ -801,24 +863,24 @@ namespace Freezer.Foundation
             PlacedNail best=null;backing=null;float nearest=.020f*.020f;
             foreach(var entry in placedNails.Values){
                 if(!entry.Board || !entry.Nail || entry.Nail.Stock!=StockKind.Screw || entry.DriveProgress>=1)continue;
-                var axis=entry.Board.transform.TransformDirection(entry.LocalNormal).normalized;
+                var axis=FastenerAxis(entry);
                 if(Vector3.Dot(direction,-axis)<.94f)continue;
                 var head=entry.Nail.transform.position+axis*(entry.Nail.Extents.y*.5f);
                 float distance=(bit-head).sqrMagnitude;
                 if(distance>=nearest || Vector3.Dot(bit-head,axis)<-.006f)continue;
-                var supports=NailBacking(entry);if(!supports)continue;
+                var supports=NailBacking(entry);
                 best=entry;backing=supports;nearest=distance;
             }
             return best;
         }
         void ApplyScrewProgress(PlacedNail screw,SiteObject backing,float amount)
         {
-            if(screw==null || !backing || joints.Count>=2000 || !float.IsFinite(amount))return;
+            if(screw==null || !float.IsFinite(amount))return;
             float progress=Mathf.Clamp01(screw.DriveProgress+amount);
             if(Mathf.Abs(progress-screw.DriveProgress)<.00001f)return;
             screw.DriveProgress=progress;UpdatePlacedNailPose(screw);crewRevision++;
             if(screw.DriveProgress>=1){
-                screw.Strikes=3;screw.Backing=backing;EnsureFastenerJoint(screw.Board,backing);Tell("Timber screwed together.");Feedback(.35f);
+                screw.Strikes=3;CompleteFastener(screw,backing,"Screw driven.");Feedback(.35f);
             }
         }
 
@@ -931,7 +993,7 @@ namespace Freezer.Foundation
             var w=new WorldData{Shutter=new ShutterData{Travel=shutterTravel},ShutterClosed=shutterPanel.activeSelf,TutorialStepPlusOne=tutorial+1,TutorialPaused=tutorialPaused,SignedOrders=signedOrders,OrderAccepted=orderAccepted,Joints=new(joints),SurveyLines=new(surveyLines),Excavations=new(digs),EarthworkVersion=1,SoilLegacyCuts=legacyEarthworkCuts,SoilDeposits=new(soilDeposits),ShovelLoad=shovelLoad};
             CaptureSurveyEarthwork(w);
             w.PlacedTools=tools.Where(t=>t && t.PaletteManaged && t.gameObject.activeSelf).Select(t=>new ToolPlacementData{Kind=t.Tool,Position=t.transform.position,Rotation=t.transform.rotation}).ToList();
-            w.Nails=placedNails.Values.Select(n=>new NailData{NailId=n.Nail.Id,BoardId=n.Board.Id,LocalPoint=n.LocalPoint,LocalNormal=n.LocalNormal,Strikes=n.Strikes,DriveProgress=n.DriveProgress}).ToList();
+            w.Nails=placedNails.Values.Select(n=>new NailData{NailId=n.Nail.Id,BoardId=n.Board.Id,LocalPoint=n.LocalPoint,LocalNormal=n.LocalNormal,LocalDriveAxis=n.LocalDriveAxis,Strikes=n.Strikes,DriveProgress=n.DriveProgress,ExplicitBacking=n.ExplicitBacking,BackingId=n.Backing?n.Backing.Id:null}).ToList();
             w.Pieces=pieces.Select(x=>new PieceData
             {
                 Id=x.Id,WasCut=x.WasCut,SupplyUnits=x.SupplyUnits,MortarUnits=x.MortarUnits,DrywallScored=x.DrywallScored,DrywallScoreX=x.DrywallScoreX,Stock=x.Stock,Position=x.transform.position,Size=x.Extents,Rotation=x.transform.rotation,Marks=new(x.Marks),FastenerTargets=new(x.FastenerTargets),PaintColour=x.PaintColour,Paint=x.Paint.Count==0?null:new(x.Paint),Incisions=x.Incisions.Count==0?null:new(x.Incisions)
@@ -984,17 +1046,18 @@ namespace Freezer.Foundation
                 w.PlacedTools.Select(t=>t.Kind).Distinct().Count()!=w.PlacedTools.Count))
                 throw new InvalidDataException("Invalid placed tool data.");
             if(w.Nails!=null){
-                if(w.Nails.Count>400 || w.Nails.Any(n=>n==null || string.IsNullOrEmpty(n.NailId) || string.IsNullOrEmpty(n.BoardId) || !Finite(n.LocalPoint) || !Finite(n.LocalNormal) || n.Strikes<0 || n.Strikes>3 || !float.IsFinite(n.DriveProgress) || n.DriveProgress<0 || n.DriveProgress>1) || w.Nails.Select(n=>n.NailId).Distinct().Count()!=w.Nails.Count)throw new InvalidDataException("Invalid nail data.");
+                if(w.Nails.Count>400 || w.Nails.Any(n=>n==null || string.IsNullOrEmpty(n.NailId) || string.IsNullOrEmpty(n.BoardId) || !Finite(n.LocalPoint) || !Finite(n.LocalNormal) || !Finite(n.LocalDriveAxis) || n.Strikes<0 || n.Strikes>3 || !float.IsFinite(n.DriveProgress) || n.DriveProgress<0 || n.DriveProgress>1) || w.Nails.Select(n=>n.NailId).Distinct().Count()!=w.Nails.Count)throw new InvalidDataException("Invalid nail data.");
                 var piecesById=w.Pieces.ToDictionary(p=>p.Id);
                 foreach(var n in w.Nails){
-                    if(!piecesById.TryGetValue(n.NailId,out var nail) || (nail.Stock!=StockKind.Nail && nail.Stock!=StockKind.Screw) || !piecesById.TryGetValue(n.BoardId,out var board) || !IsTimberStock(board.Stock) ||
+                    if(!piecesById.TryGetValue(n.NailId,out var nail) || (nail.Stock!=StockKind.Nail && nail.Stock!=StockKind.Screw) || !piecesById.TryGetValue(n.BoardId,out var board) || !IsFastenerStock(board.Stock) ||
+                       (n.LocalDriveAxis!=Vector3.zero && (Mathf.Abs(n.LocalDriveAxis.sqrMagnitude-1f)>.002f || Vector3.Dot(n.LocalDriveAxis,n.LocalNormal)<.499f)) ||
                        Mathf.Abs(n.LocalNormal.sqrMagnitude-1f)>.001f || Mathf.Abs(n.LocalNormal.x)+Mathf.Abs(n.LocalNormal.y)+Mathf.Abs(n.LocalNormal.z)>1.001f ||
                        Mathf.Abs(n.LocalPoint.x)>board.Size.x*.5f+.015f || Mathf.Abs(n.LocalPoint.y)>board.Size.y*.5f+.015f || Mathf.Abs(n.LocalPoint.z)>board.Size.z*.5f+.015f ||
                        Mathf.Abs(Vector3.Dot(n.LocalPoint,n.LocalNormal)-Vector3.Dot(board.Size*.5f,new Vector3(Mathf.Abs(n.LocalNormal.x),Mathf.Abs(n.LocalNormal.y),Mathf.Abs(n.LocalNormal.z))))>.015f ||
                        (nail.Stock==StockKind.Nail ? n.DriveProgress!=0 : (n.Strikes!=0 && n.Strikes!=3) || (n.Strikes==3)!=(n.DriveProgress==1)) ||
-                        (!board.Marks.Any(m=>(m-n.LocalPoint).sqrMagnitude<.003f*.003f) &&
-                         !(board.FastenerTargets?.Any(m=>(m-n.LocalPoint).sqrMagnitude<.003f*.003f)??false)) ||
-                       (n.Strikes==3 && !w.Joints.Any(j=>j!=null && (j.A==n.BoardId || j.B==n.BoardId))))throw new InvalidDataException("Invalid nail attachment.");
+                        (!string.IsNullOrEmpty(n.BackingId) && (!n.ExplicitBacking || n.Strikes!=3 ||
+                         n.BackingId==n.BoardId || !piecesById.TryGetValue(n.BackingId,out var backing) || !IsFastenerStock(backing.Stock) ||
+                         !w.Joints.Any(j=>j!=null && ((j.A==n.BoardId && j.B==n.BackingId) || (j.B==n.BoardId && j.A==n.BackingId))))))throw new InvalidDataException("Invalid nail attachment.");
                 }
             }
             if(w.Pieces.Count(p=>p.Stock==StockKind.WaterCan)>4 || w.Pieces.Count(p=>p.Stock==StockKind.AggregateBucket)>4)
@@ -1027,7 +1090,7 @@ namespace Freezer.Foundation
             foreach(var j in w.Joints)if(map.TryGetValue(j.A,out var a)&&map.TryGetValue(j.B,out var b)&&a!=b)Link(a,b);
             if(w.Nails!=null)foreach(var saved in w.Nails){
                 var nail=map[saved.NailId];var board=map[saved.BoardId];nail.Body.isKinematic=true;nail.Body.detectCollisions=false;
-                var entry=new PlacedNail{Nail=nail,Board=board,LocalPoint=saved.LocalPoint,LocalNormal=saved.LocalNormal,Strikes=saved.Strikes,DriveProgress=saved.DriveProgress};
+                var entry=new PlacedNail{Nail=nail,Board=board,LocalPoint=saved.LocalPoint,LocalNormal=saved.LocalNormal,LocalDriveAxis=saved.LocalDriveAxis,Strikes=saved.Strikes,DriveProgress=saved.DriveProgress,ExplicitBacking=saved.ExplicitBacking,Backing=string.IsNullOrEmpty(saved.BackingId)?null:map[saved.BackingId]};
                 placedNails.Add(nail.Id,entry);UpdatePlacedNailPose(entry);
             }
             ReplayEarthwork(w);
@@ -1038,23 +1101,30 @@ namespace Freezer.Foundation
             signedOrders=w.SignedOrders;orderAccepted=w.OrderAccepted && signedOrders<Orders.Length;
             crewRevision++;
         }
-        void Save()=>TrySaveWorkshop();
-        bool TrySaveWorkshop()
+
+        bool TrySaveWorkshop()=>WriteWorkshopSlot(workshopSlot,worldSaveName,worldSaveIdentity,true);
+        bool WriteWorkshopSlot(int slot,string name,string identity,bool announce)
         {
-            try
-            {
-                if(CrewGuest){Tell("The host owns this workshop save.");return false;}
-                if(unreadableSlot){Tell("Recover the backup or start an empty workshop before saving.");return false;}
+            if(CrewGuest){Tell("Only the host can save this world.");return false;}
+            if(slot<0 || slot>=WorldSlotCount){Tell("Choose a valid save slot.");return false;}
+            try {
                 var w=CaptureWorkshop();
+                w.DisplayName=name;w.SaveIdentity=identity;
                 if(!tutorialPaused && tutorial==milestones.Length-1)w.TutorialStepPlusOne=milestones.Length+1;
-                Directory.CreateDirectory(Path.GetDirectoryName(SavePath));
-                var tmp=SavePath+".tmp";File.WriteAllText(tmp,JsonUtility.ToJson(w,true));
-                if(File.Exists(SavePath))File.Replace(tmp,SavePath,restoredBackup?null:SavePath+".bak");
-                else File.Move(tmp,SavePath);
-                Tell("World saved: "+pieces.Count+" pieces.");Step("Save");restoredBackup=false;return true;
+                var path=SlotPath(slot);var temp=path+".tmp";
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                var content=JsonUtility.ToJson(w,true);
+                if(System.Text.Encoding.UTF8.GetByteCount(content)>8_000_000)throw new InvalidDataException("Save exceeds size cap.");
+                File.WriteAllText(temp,content);
+                if(File.Exists(path))File.Replace(temp,path,restoredBackup && slot==workshopSlot?null:path+".bak");
+                else File.Move(temp,path);
+                if(announce){Tell("Saved to slot "+(slot+1)+".");Step("Save");}
+                if(slot==workshopSlot)restoredBackup=false;
+                return true;
             }
-            catch(Exception e){Debug.LogException(e);Tell("Save failed. Existing world file was kept.");return false;}
+            catch(Exception e){Debug.LogWarning("Workshop save failed: "+e.Message);Tell("Save failed. Existing world file was kept.");return false;}
         }
+
         void Load()=>ReadWorkshop(workshopSlot,false);
 
         bool ReadWorkshop(int slot,bool backup)
@@ -1069,7 +1139,7 @@ namespace Freezer.Foundation
                 RemoveRetiredWorkshopItems(w);
                 ValidateWorkshop(w);
                 RestoreWorkshop(w);
-                SelectSlot(slot);restoredBackup=backup;unreadableSlot=false;
+                SelectSlot(slot);restoredBackup=backup;ApplyLoadedWorldSave(slot,w,backup);
                 Tell("World loaded: "+pieces.Count+" pieces.");return true;
             }
             catch(Exception e){Debug.LogWarning("Workshop load failed: "+e.Message);Tell("Could not load this file. Try Load backup on the world selection screen.");return false;}

@@ -24,7 +24,7 @@ namespace Freezer.Foundation
         Transform eyes, rightAim, leftAim;
         CharacterController walker;
         SiteObject held, leftHeld;
-        LineRenderer rayLine,leftMenuRay; bool leftMenuTrigger;
+        LineRenderer rayLine,leftMenuRay; bool leftMenuTrigger; UnityEngine.UI.Image spawnAimDot;
         Camera view;
         SiteObject measuredPiece;
         int measuredCentimeters=-1;
@@ -90,7 +90,7 @@ namespace Freezer.Foundation
             toolClick.SetData(sample,0);
             CreateWorkshopToolAudio();
             Application.targetFrameRate=72;
-            workshopSlot=Mathf.Clamp(PlayerPrefs.GetInt("Foundation.workshopSlot",0),0,2);
+            workshopSlot=Mathf.Clamp(PlayerPrefs.GetInt("Foundation.workshopSlot",0),0,WorldSlotCount-1);
 #if UNITY_EDITOR
             saveDirectory=UnityEditor.SessionState.GetString("Foundation.testSaveDirectory","");
             if(string.IsNullOrEmpty(saveDirectory))saveDirectory=null;else workshopSlot=0;
@@ -117,6 +117,7 @@ namespace Freezer.Foundation
         void Update()
         {
             UpdateCrew();
+            TickWorldAutosave();
 
             var right=XR.InputDevices.GetDeviceAtXRNode(XR.XRNode.RightHand);
             var left=XR.InputDevices.GetDeviceAtXRNode(XR.XRNode.LeftHand);
@@ -170,8 +171,7 @@ namespace Freezer.Foundation
                     move=new((key.dKey.isPressed?1:0)-(key.aKey.isPressed?1:0),(key.wKey.isPressed?1:0)-(key.sKey.isPressed?1:0));
                     g=rightGrip;if(key.eKey.wasPressedThisFrame)g=!g;
                     rec=key.rKey.isPressed;
-                    if(!atTitle && key.f5Key.wasPressedThisFrame)Save();
-                    if(!atTitle && key.f9Key.wasPressedThisFrame)Load();
+                    if(!atTitle && key.f5Key.wasPressedThisFrame && !CrewGuest)OpenSlotPage(true);
                     menuButton=key.escapeKey.isPressed;
                     spawnButton=key.mKey.isPressed;
                     jumpPressed=key.spaceKey.isPressed;crouchPressed=key.cKey.isPressed;
@@ -206,9 +206,13 @@ namespace Freezer.Foundation
             bool pointerTracked=rightTracked||useLeftPointer;
             var ray=new Ray(pointer.position,pointer.forward);
             var mainHit=pointerTracked&&!teleportConsumed ? Aim(ray):null;
-            var rightHit=rightTracked&&!teleportConsumed?Aim(new Ray(rightAim.position,rightAim.forward)):null;
+            var rightRay=new Ray(rightAim.position,rightAim.forward);
+            var rightHit=rightTracked&&!teleportConsumed?(useLeftPointer?Aim(rightRay):mainHit):null;
             var leftHit=leftTracked&&!teleportConsumed?Aim(new Ray(leftAim.position,leftAim.forward)):null;
-            if(SpawnPaletteOpen)UpdateSpawnGhost(rightHit);
+            Vector3 palettePoint=default;
+            bool onPalette=SpawnPaletteOpen && pointerTracked && !teleportConsumed && TryAimAtSpawnPanel(ray,mainHit,out palettePoint);
+            bool rightOnPalette=onPalette && !useLeftPointer;
+            if(SpawnPaletteOpen)UpdateSpawnGhost(rightHit,rightOnPalette);
             var rightAction=rightHit?.collider.GetComponentInParent<SiteAction>();
             var leftAction=leftHit?.collider.GetComponentInParent<SiteAction>();
             bool rightNearRack=!menuOpen && rightIsOptical && g && !rightGrip && HandNearRack(rightAnchor);
@@ -224,14 +228,18 @@ namespace Freezer.Foundation
                 bool rightRoll=!menuOpen && !held && g && !rightGrip && (TrySurveyGrip(false,rightAnchor) || TryShutterGrip(false,rightAnchor,rightHit));
                 bool leftRoll=!menuOpen && !leftHeld && lg && !leftGrip && (TrySurveyGrip(true,leftAnchor) || TryShutterGrip(true,leftAnchor,leftHit));
                 if(!rightRoll){
-                    if(opticalRightSelect&&!rightGrip)Use(rightHit);
+                    if(opticalRightSelect&&!rightGrip && (!rightOnPalette || (rightAction && rightAction.transform.IsChildOf(workMenu))))Use(rightHit);
                     else if(!menuOpen&&g&&!rightGrip && !TryRackGrab(rightAnchor,rightHit,ref held) && !TryGuestSawGrab(rightAnchor,rightHit,false))TryNearGrab(rightAnchor,rightHit,ref held);
                 }
                 if(!leftRoll){
-                    if(opticalLeftSelect&&!leftGrip&&(!rightTracked || leftAction!=null || leftInspects))Use(leftHit);
+                    if(opticalLeftSelect&&!leftGrip&&(!rightTracked || leftAction!=null || leftInspects) && (!SpawnPaletteOpen || (leftAction && leftAction.transform.IsChildOf(workMenu))))Use(leftHit);
                     else if(!menuOpen&&!opticalUse&&lg&&!leftGrip && !TryRackGrab(leftAnchor,leftHit,ref leftHeld) && !TryGuestSawGrab(leftAnchor,leftHit,true))TryNearGrab(leftAnchor,leftHit,ref leftHeld);
                 }
-                if(use&&!trigger&&!rightRoll){if(SpawnPaletteOpen && (!rightAction || !rightAction.transform.IsChildOf(workMenu)))CommitSpawnGhost(rightHit);else Use(rightHit);}
+                if(use&&!trigger&&!rightRoll){
+                    if(!SpawnPaletteOpen)Use(rightHit);
+                    else if(rightAction && rightAction.transform.IsChildOf(workMenu))Use(rightHit);
+                    else if(!rightOnPalette)CommitSpawnGhost(rightHit);
+                }
                 else if(!hardwareXR&&use&&held&&held.IsTool&&held.Tool==ToolKind.Pencil&&rightHit.HasValue)MarkAt(rightHit.Value);
                 if(!menuOpen && opticalUse&&!opticalActionWasPressed)Use(rightHit);
             }
@@ -288,11 +296,14 @@ namespace Freezer.Foundation
             rightGrip=g; leftGrip=lg; trigger=use; recallHeld=rec;
             if(supplyMenu.Count>0&&Vector3.Distance(eyes.position,supplyPosition)>3.1f)CloseSupply();
             var tip=mainHit?.collider.GetComponentInParent<SiteAction>();
-            var end=mainHit.HasValue?mainHit.Value.point:ray.GetPoint(UseDistance);
+            onPalette=onPalette && SpawnPaletteOpen;
+            var end=onPalette?palettePoint-ray.direction*.001f:
+                mainHit.HasValue?mainHit.Value.point:ray.GetPoint(UseDistance);
             rayLine.startColor=tip!=null?new Color(.37f,1f,.74f):new Color(.72f,.97f,1,1);
             rayLine.endColor=rayLine.startColor;
-            if(SpawnPaletteOpen && spawnSelected){rayLine.startColor=rayLine.endColor=spawnGhostValid?new Color(.18f,.64f,1f):new Color(1f,.22f,.18f);}
+            if(SpawnPaletteOpen && spawnSelected && !onPalette){rayLine.startColor=rayLine.endColor=spawnGhostValid?new Color(.18f,.64f,1f):new Color(1f,.22f,.18f);}
             rayLine.enabled=pointerTracked&&!teleportConsumed&&(menuShowRay||menuOpen);
+            UpdateSpawnAimDot(onPalette && rayLine.enabled,palettePoint,rayLine.endColor);
             if(rayLine.enabled)
             {
                 rayLine.SetPosition(0,ray.GetPoint(Mathf.Min(.06f,Vector3.Distance(ray.origin,end)*.4f)));
@@ -335,6 +346,48 @@ namespace Freezer.Foundation
             else if(Time.unscaledTime<noticeUntil)line=notice+"\n"+line;
             OutputStatus(line);
         }
+        bool TryAimAtSpawnPanel(Ray ray,RaycastHit? hit,out Vector3 point)
+        {
+            point=default;
+            if(!menuPage || !menuPage.gameObject.activeInHierarchy) return false;
+            var plane=new Plane(menuPage.forward,menuPage.position);
+            if(!plane.Raycast(ray,out float distance) || distance>UseDistance) return false;
+            var candidate=ray.GetPoint(distance);
+            var local=menuPage.InverseTransformPoint(candidate);
+            if(!menuPage.rect.Contains(new Vector2(local.x,local.y)))return false;
+            if(hit.HasValue && hit.Value.distance<distance && !hit.Value.collider.transform.IsChildOf(workMenu))return false;
+            point=candidate;return true;
+        }
+
+        void UpdateSpawnAimDot(bool visible,Vector3 point,Color color)
+        {
+            if(!visible){
+                if(spawnAimDot)spawnAimDot.gameObject.SetActive(false);
+                return;
+            }
+            if(!spawnAimDot){
+                // A centered marker on the canvas, with no collider or UI input target.
+                var marker=UiRect(workMenu,"Spawn aim marker",0,0,14,14);
+                marker.anchorMin=marker.anchorMax=marker.pivot=new Vector2(.5f,.5f);
+                var texture=new Texture2D(24,24,TextureFormat.RGBA32,false);
+                texture.filterMode=FilterMode.Bilinear;texture.wrapMode=TextureWrapMode.Clamp;
+                var pixels=new Color32[24*24];
+                for(int y=0;y<24;y++)for(int x=0;x<24;x++){
+                    float distance=new Vector2(x-11.5f,y-11.5f).magnitude;
+                    byte alpha=(byte)Mathf.RoundToInt(Mathf.Clamp01(11.75f-distance)*255);
+                    byte value=distance<8.3f?(byte)255:(byte)32;
+                    pixels[y*24+x]=new Color32(value,value,value,alpha);
+                }
+                texture.SetPixels32(pixels);texture.Apply(false,true);
+                spawnAimDot=marker.gameObject.AddComponent<UnityEngine.UI.Image>();
+                spawnAimDot.sprite=Sprite.Create(texture,new Rect(0,0,24,24),new Vector2(.5f,.5f));
+                spawnAimDot.raycastTarget=false;
+            }
+            spawnAimDot.rectTransform.position=point;
+            spawnAimDot.color=color;
+            if(!spawnAimDot.gameObject.activeSelf)spawnAimDot.gameObject.SetActive(true);
+        }
+
         RaycastHit? Aim(Ray ray)
         {
             var count=Physics.RaycastNonAlloc(ray,rayBuffer,UseDistance,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);

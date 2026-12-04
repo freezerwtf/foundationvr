@@ -70,14 +70,6 @@ namespace Freezer.Foundation
             Label(frame,"Caption",caption,14,0,width-24,height,22,primary?UiInk:UiCream,FontStyle.Bold,TextAnchor.MiddleLeft);
             RegisterUiButton(frame,key,width,height,action,plate,idle,over,true);
         }
-        void TitlePlay()
-        {
-            if(File.Exists(SlotPath(workshopSlot))){
-                choosingNew=false;OpenTitleSlot(workshopSlot);return;
-            }
-            choosingNew=true;menuTab=20;DrawMenuPage();
-        }
-
         void DrawTitle()
         {
             if(!introComplete){DrawStudioIntro();return;}
@@ -87,12 +79,11 @@ namespace Freezer.Foundation
             Fill(menuPage,"Full view shade",-500,-310,1800,1100,new Color32(14,18,19,(byte)(hardwareXR?18:97)));
             Fill(menuPage,"Title backing",-500,-310,695,1100,new Color32(20,17,14,137));
             Label(menuPage,"Title","FOUNDATION",-173,47,625,72,57,UiCream,FontStyle.Bold);
-            TitleOption("PLAY","Play",140,TitlePlay,true);
-            TitleOption("NEW WORLD","New World",187,()=>{choosingNew=true;menuTab=20;DrawMenuPage();});
-            TitleOption("LOAD WORLD","Load World",234,()=>{choosingNew=false;menuTab=20;DrawMenuPage();});
-            TitleOption("ONLINE","Join World",281,OpenCrew);
-            TitleOption("OPTIONS","Settings",328,()=>{menuTab=3;DrawMenuPage();});
-            TitleOption("EXIT","Exit",375,Application.Quit);
+            TitleOption("NEW WORLD","New World",140,StartNewWorld,true);
+            TitleOption("LOAD WORLD","Load World",187,()=>OpenSlotPage(false));
+            TitleOption("ONLINE","Join World",234,OpenCrew);
+            TitleOption("OPTIONS","Settings",281,()=>{menuTab=3;DrawMenuPage();});
+            TitleOption("EXIT","Exit",328,Application.Quit);
             Label(menuPage,"Version","v"+Application.version,-173,451,275,25,15,UiMute);
         }
 
@@ -106,10 +97,14 @@ namespace Freezer.Foundation
             Label(menuPage,"Code value",relayHost&&!string.IsNullOrEmpty(crewCode)?crewCode:Hosting?"Creating room":"No online room",230,126,340,38,21,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
             if(relayHost && !string.IsNullOrEmpty(crewCode))
                 UiButton(menuPage,"ROTATE CODE",367,175,207,29,()=>RelayModerate("rotate"),compact:true,display:"Regenerate code");
-            UiButton(menuPage,"RESUME",225,215,350,38,CloseMenuUI,true,display:"Resume");
-            UiButton(menuPage,"ONLINE",225,257,350,38,OpenCrew,display:Hosting||CrewGuest?"Players":"Host or join a world");
-            UiButton(menuPage,"OPTIONS",225,299,350,38,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
-            UiButton(menuPage,"MAIN MENU",225,341,350,38,ReturnToTitle,display:"Return to Main Menu");
+            UiButton(menuPage,"RESUME",225,206,350,32,CloseMenuUI,true,display:"Resume");
+            UiButton(menuPage,"ONLINE",225,239,350,32,OpenCrew,display:Hosting||CrewGuest?"Players":"Host or join a world");
+            UiButton(menuPage,"OPTIONS",225,272,170,32,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
+            if(!CrewGuest){
+                UiButton(menuPage,"SAVE WORLD",405,272,170,32,()=>OpenSlotPage(true),display:"Save");
+                UiButton(menuPage,"AUTOSAVE",225,306,350,32,DrawAutosavePage,display:autosaveSlot<0?"Autosave: Off":"Autosave: Slot "+(autosaveSlot+1));
+            }
+            UiButton(menuPage,"MAIN MENU",225,344,350,35,ShowLeaveWorld,display:"Return to Main Menu");
         }
 
         int spawnCategory;
@@ -168,39 +163,10 @@ namespace Freezer.Foundation
             Label(menuPage,"Placement hint",spawnSelected?"Aim the ray and press trigger to place.":"Select an item to preview it.",238,354,540,40,18,UiCream);
             Label(menuPage,"Cancel hint","Close with A or the Close button.",238,396,540,31,16,UiMute);
         }
-        void DrawTitleSlots()
-        {
-            Fill(menuPage,"Slot background",-500,-300,1800,1100,UiInk);
-            Label(menuPage,"Slot heading",choosingNew?"New world":"Load world",38,25,540,68,43,UiCream,FontStyle.Bold);
-            UiButton(menuPage,"BACK",650,34,120,46,()=>{menuTab=0;DrawMenuPage();},display:"Back");
-            for(int i=0;i<3;i++){
-                int slot=i; bool exists=File.Exists(SlotPath(i));
-                bool hasBackup=File.Exists(SlotPath(i)+".bak");
-                string label="World "+(i+1)+"  -  "+(exists?"Saved":hasBackup?"Backup available":"Empty");
-                UiButton(menuPage,"SLOT "+(i+1),40,125+i*85,490,65,()=>OpenTitleSlot(slot),display:label);
-                if(!choosingNew && hasBackup)
-                    UiButton(menuPage,"BACKUP "+(i+1),545,125+i*85,190,65,()=>OpenTitleSlot(slot,true),display:"Load backup");
-            }
-            Label(menuPage,"Slot help",choosingNew?"Choose an empty slot. Existing saves are kept.":"Choose a saved world.",40,402,680,32,18,UiMute);
-        }
-
-        void OpenTitleSlot(int slot,bool backup=false)
-        {
-            string path=SlotPath(slot);
-            if(choosingNew){
-                if(File.Exists(path) || File.Exists(path+".bak")){AlertMenu("Choose an empty slot to keep the existing save and backup.");return;}
-                ResetWorkshop();SelectSlot(slot);unreadableSlot=restoredBackup=false;
-                if(!TrySaveWorkshop()){AlertMenu(notice);return;}
-            }else if(!ReadWorkshop(slot,backup)){AlertMenu(notice);return;}
-            ResetMovementActions(true);
-            orderAccepted=false;showOrderInField=false;tutorialPaused=true;
-            atTitle=false;ShowTitleScene(false);CloseMenuUI();noticeUntil=0;
-        }
-
         void ReturnToTitle()
         {
             if(CrewGuest)CloseCrew(true);
-            else if(!TrySaveWorkshop()){AlertMenu(notice);return;}
+            ClearWorldAutosave();
             if(Hosting)CloseCrew(false);
             ResetMovementActions(true);
             atTitle=true;ShowTitleScene(true);menuTab=0;DrawMenuPage();PlaceMenuUI();

@@ -47,6 +47,7 @@ namespace Freezer.Foundation
     [Serializable] public sealed class WorldData
     {
         public int Schema = 2;
+        public string DisplayName, SaveIdentity;
         public ConcreteData Concrete;
         public MixerPoseData Mixer;
         public int SignedOrders, TutorialStepPlusOne;
@@ -72,7 +73,7 @@ namespace Freezer.Foundation
         public int AfterExcavations;
         public float ShovelAmount;
     }
-    [Serializable] public sealed class NailData { public string NailId, BoardId; public Vector3 LocalPoint, LocalNormal; public int Strikes; public float DriveProgress; }
+    [Serializable] public sealed class NailData { public string NailId, BoardId, BackingId; public bool ExplicitBacking; public Vector3 LocalPoint, LocalNormal, LocalDriveAxis; public int Strikes; public float DriveProgress; }
     [Serializable] public sealed class ToolPlacementData { public ToolKind Kind; public Vector3 Position; public Quaternion Rotation; }
     [Serializable] public sealed class ShutterData { public float Travel; }
     [Serializable] public sealed class PieceData

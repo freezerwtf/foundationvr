@@ -23,7 +23,7 @@ namespace Freezer.Foundation
         IEnumerator RunCrewTest()
         {
             yield return null;
-            var routine=crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
+            var routine=crewTestSide=="combined"?CombinedUpdateSmoke():crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
             while(true){
                 object wait;
                 try{
@@ -35,6 +35,62 @@ namespace Freezer.Foundation
             Debug.Log("[Foundation] "+crewTestSide+(crewTestSide=="bucket"||crewTestSide=="cement"||crewTestSide=="sawauthority"||crewTestSide=="drywall"||crewTestSide=="title"||crewTestSide=="profile"||crewTestSide=="visual"||crewTestSide=="concrete"||crewTestSide=="hands"||crewTestSide=="handle"?" player checks passed.":" multiplayer game-player checks passed."));
             Application.Quit(0);
         }
+        IEnumerator CombinedUpdateSmoke()
+        {
+            yield return null;
+            Require(atTitle && IsMainMenuOpen(),"Title did not open");
+            var newPath=SlotPath(9);var oldPath=SlotPath(0);
+            File.WriteAllText(oldPath,"{\"Schema\":1,\"Pieces\":[],\"Joints\":[],\"Excavations\":[]}");
+            var legacy=File.ReadAllText(oldPath);
+            Press("NEW WORLD");
+            Require(!atTitle && !IsMainMenuOpen() && autosaveSlot<0 && !File.Exists(newPath) && File.ReadAllText(oldPath)==legacy,"New World did not stay unsaved");
+            ToggleMenuUI();Press("SAVE WORLD");Press("SLOT 10");Press("TYPE T");Press("CASE");Press("TYPE e");Press("TYPE n");Press("CONFIRM SAVE");
+            Require(PeekWorldSlot(9)?.DisplayName=="Ten" && autosaveSlot<0,"Named save failed or enabled autosave");
+            Press("AUTOSAVE");Press("CHOOSE AUTOSAVE SLOT");Press("SLOT 10");Press("CONFIRM SAVE");
+            Require(menuTab==OverwritePage && autosaveSlot<0,"Overwrite confirmation was bypassed");
+            Press("OVERWRITE SAVE");Require(autosaveSlot==9,"Autosave did not bind to slot 10");Press("RESUME");
+            var board=Spawn(StockKind.Timber,new Vector3(.12f,.35f,.25f),new Vector3(-5,1,-4),Quaternion.identity);
+            var size=new Vector3(.014f,.065f,.014f);
+            var angle=new Vector3(.8f,.6f,0);
+            var nail=Spawn(StockKind.Nail,size,board.transform.position+Vector3.right*.060f+angle*.0325f,Quaternion.FromToRotation(Vector3.up,angle));
+            string nailId=nail.Id;Take(nail,ref held);
+            Require(TrySeatHeldNail(ref held) && Vector3.Dot(FastenerAxis(placedNails[nailId]),angle)>.999f,"Unmarked angled nail did not keep its angle");
+            var seat=placedNails[nailId];
+            var fixture=new GameObject("Test hammer");
+            var box=fixture.AddComponent<BoxCollider>();box.size=new Vector3(.09f,.22f,.08f);
+            var hammer=fixture.AddComponent<SiteObject>();hammer.IsTool=true;hammer.Tool=ToolKind.Hammer;
+            var offset=StrikePoint(hammer,box);
+            for(int i=0;i<3;i++){
+                nextHammerStrike=0;SiteObject striker=null;var last=Vector3.zero;var head=FastenerHead(seat);
+                hammer.transform.position=head+angle*.08f-offset;CheckNailStrike(hammer,ref striker,ref last);
+                hammer.transform.position=head+angle*.02f-offset;CheckNailStrike(hammer,ref striker,ref last);
+            }
+            Destroy(fixture);
+            Require(seat.Strikes==3 && seat.ExplicitBacking && !seat.Backing && joints.Count==0,"Single board nail did not drive independently");
+            var face=Spawn(StockKind.Timber,new Vector3(.023f,.4f,.2f),new Vector3(-7,1,-4),Quaternion.identity);
+            var support=Spawn(StockKind.Timber,new Vector3(.13f,.08f,.25f),new Vector3(-7.0765f,1,-4),Quaternion.identity);
+            var screw=Spawn(StockKind.Screw,size,face.transform.position+Vector3.right*(.0115f+.0325f),Quaternion.FromToRotation(Vector3.up,Vector3.right));
+            string screwId=screw.Id;Take(screw,ref held);Physics.SyncTransforms();
+            Require(TrySeatHeldNail(ref held),"Sideways screw did not seat");
+            var screwSeat=placedNails[screwId];
+            for(int i=0;i<4;i++){
+                var found=FindScrewContact(FastenerHead(screwSeat)+Vector3.right*.003f,Vector3.left,out var backing);
+                Require(found==screwSeat && backing==support,"Horizontal screw backing did not resolve");
+                ApplyScrewProgress(found,backing,.25f);
+            }
+            Require(joints.Count==1 && screwSeat.Backing==support,"Sideways screw did not join perpendicular pieces");
+            nextWorldAutosave=0;TickWorldAutosave();
+            Require(PeekWorldSlot(9)?.Pieces.Any(x=>x.Id==board.Id)==true && File.ReadAllText(oldPath)==legacy,"Autosave wrote the wrong slot");
+            ToggleMenuUI();Press("AUTOSAVE");Press("AUTOSAVE OFF");Require(autosaveSlot<0,"Autosave did not turn off");
+            GoToPausePage();var saved=File.ReadAllText(newPath);Press("MAIN MENU");Press("LEAVE WORLD");
+            Require(File.ReadAllText(newPath)==saved && atTitle,"Returning to title wrote the world");
+            Press("NEW WORLD");Require(pieces.Count==0 && autosaveSlot<0 && File.ReadAllText(newPath)==saved,"New World carried over pieces or changed a save");
+            ToggleMenuUI();Press("MAIN MENU");Press("LEAVE WORLD");Press("LOAD WORLD");Press("SLOT 10");
+            Require(!atTitle && placedNails[nailId].Strikes==3 && Vector3.Dot(FastenerAxis(placedNails[nailId]),angle)>.999f && joints.Count==1 && placedNails[screwId].Backing,"Fasteners did not survive a reload");
+            Debug.Log("[Foundation] Combined save and fastener player checks passed.");
+        }
+
+        
         IEnumerator TitleSmoke()
         {
             yield return null; yield return new WaitForEndOfFrame();
