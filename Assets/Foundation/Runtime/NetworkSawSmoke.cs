@@ -13,6 +13,11 @@ namespace Freezer.Foundation
             EnterTestWorld();ResetWorkshop();yield return null;
             relayHost=true;authenticated=true;crewEditor=false;crewEpoch=11;hasPose=true;
             var saw=tools.Single(t=>t.Tool==ToolKind.HandSaw);
+            Require(!saw.gameObject.activeSelf,"Unplaced saw unexpectedly active");
+            SyncReplicaPaletteTools(new System.Collections.Generic.List<ToolPlacementData>{
+                new ToolPlacementData{Kind=ToolKind.HandSaw,Position=new Vector3(-5,1,-4),Rotation=Quaternion.Euler(0,90,0)}
+            });
+            Require(saw.gameObject.activeSelf,"Host-placed saw did not activate");
             saw.transform.SetPositionAndRotation(new Vector3(-5,1,-4),Quaternion.Euler(0,90,0));
             var blade=saw.GetComponent<BoxCollider>();Require(blade,"Saw collider missing");
             Physics.SyncTransforms();

@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Freezer.Foundation
 {
-    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall }
-    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife }
+    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot }
+    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush }
     public sealed class SiteObject : MonoBehaviour
     {
         public Rigidbody Body;
@@ -13,12 +13,24 @@ namespace Freezer.Foundation
         public string InspectionLabel;
         public StockKind Stock;
         public ToolKind Tool;
-        public bool IsTool,WasCut;
+        public bool IsTool,WasCut,PaletteManaged;
         public bool DrywallScored; public float DrywallScoreX;
+        public int SupplyUnits;
         public string Id;
         public Vector3 Extents, HomePosition;
         public Quaternion HomeRotation;
+        public bool HasPencilTip;
+        public Vector3 PencilTip, PencilAxis;
+        public bool HasScrewdriverTip;
+        public Vector3 ScrewdriverTip,ScrewdriverAxis;
+        public Transform WorkingTip;
+        public Transform AggregateFill,PaintFill;
+        public int PaintColour,PaintCharge;
+        public Mesh PaintMesh,IncisionMesh;
+        public readonly List<TimberIncision> Incisions=new();
+        public readonly List<PaintTile> Paint=new();
         public readonly List<Vector3> Marks = new();
+        public readonly List<Vector3> FastenerTargets = new();
     }
     public sealed class RackPickup : MonoBehaviour
     {
@@ -41,10 +53,15 @@ namespace Freezer.Foundation
         public bool ShutterClosed;
         public ShutterData Shutter;
         public bool OrderAccepted;
+        public List<ToolPlacementData> PlacedTools = new();
+        public List<NailData> Nails = new();
         public List<PieceData> Pieces = new();
         public List<JointData> Joints = new();
+        public List<SurveyLineData> SurveyLines = new();
         public List<Vector3> Excavations = new();
     }
+    [Serializable] public sealed class NailData { public string NailId, BoardId; public Vector3 LocalPoint, LocalNormal; public int Strikes; public float DriveProgress; }
+    [Serializable] public sealed class ToolPlacementData { public ToolKind Kind; public Vector3 Position; public Quaternion Rotation; }
     [Serializable] public sealed class ShutterData { public float Travel; }
     [Serializable] public sealed class PieceData
     {
@@ -52,9 +69,14 @@ namespace Freezer.Foundation
         public StockKind Stock;
         public bool WasCut;
         public bool DrywallScored; public float DrywallScoreX;
+        public int SupplyUnits;
         public Vector3 Position, Size;
         public Quaternion Rotation;
         public List<Vector3> Marks = new();
+        public List<Vector3> FastenerTargets = new();
+        public int PaintColour;
+        public List<PaintTile> Paint;
+        public List<TimberIncision> Incisions;
     }
     [Serializable] public sealed class JointData
     {

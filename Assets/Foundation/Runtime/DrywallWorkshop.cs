@@ -45,8 +45,8 @@ namespace Freezer.Foundation
 
         void ScoreDrywall(SiteObject knife)
         {
-            // A real blade-tip calibration is required for the imported knife model.
-            var tip=knife.transform.TransformPoint(new Vector3(.075f,0,0));
+            if(!knife.WorkingTip){scoreTarget=null;return;}
+            var tip=knife.WorkingTip.position;
             SiteObject target=null;Vector3 local=default;
             foreach(var candidate in pieces){
                 if(candidate.Stock!=StockKind.Drywall || candidate.DrywallScored || joints.Any(j=>j.A==candidate.Id || j.B==candidate.Id))continue;

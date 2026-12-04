@@ -88,11 +88,12 @@ namespace Freezer.Foundation
             if(!found || shape.size.sqrMagnitude<1e-9f){Destroy(mount);return false;}
             // Keep the hand-held pencil aligned with the existing local-Y grip, regardless
             // of which axis the original FBX exporter used for its long dimension.
-            if(id=="workshop_pencil")
+            if(id=="workshop_pencil" || id=="flathead_screwdriver")
             {
                 var pencilSize=shape.size;
                 var axis=pencilSize.x>pencilSize.y && pencilSize.x>pencilSize.z?Vector3.right:pencilSize.z>pencilSize.y?Vector3.forward:Vector3.up;
-                if(axis!=Vector3.up){item.transform.localRotation=Quaternion.FromToRotation(axis,Vector3.up)*item.transform.localRotation;shape=Measure();}
+                var required=id=="workshop_pencil"?Vector3.up:Vector3.forward;
+                if(axis!=required){item.transform.localRotation=Quaternion.FromToRotation(axis,required)*item.transform.localRotation;shape=Measure();}
                 if(!found || shape.size.sqrMagnitude<1e-9f){Destroy(mount);return false;}
             }
             float f = Mathf.Min(maxSize.x/Mathf.Max(.001f,shape.size.x),
@@ -107,8 +108,9 @@ namespace Freezer.Foundation
             foreach (var renderer in renderers)
             {
                 var slots = renderer.sharedMaterials;
-                for (int i=0;i<slots.Length;i++) slots[i]=material;
-                renderer.sharedMaterials = slots;
+                var finish=id=="decorator_brush"?(renderer.name.StartsWith("Beech")?wood:renderer.name.StartsWith("Steel")?steel:dark):material;
+                for (int i=0;i<slots.Length;i++) slots[i]=finish;
+                if(slots.Length==0)renderer.sharedMaterial=finish;else renderer.sharedMaterials=slots;
                 renderer.lightProbeUsage = LightProbeUsage.Off;
                 renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
             }
@@ -221,17 +223,17 @@ namespace Freezer.Foundation
             shape.GetComponent<MeshRenderer>().SetPropertyBlock(timberUV);
         }
 
-        void BuildTool(ToolKind kind, Vector3 p)
+        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.ConcreteBucket,ToolKind.NailGun,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush};
+        static bool ToolVisualSpec(ToolKind kind,out string model,out Vector3 center,out Vector3 dimensions,out Vector3 angles)
         {
-            var o=new GameObject(kind.ToString()); o.transform.position=p;
-            var t=o.AddComponent<SiteObject>(); t.IsTool=true; t.Tool=kind;
-            t.HomePosition=p; t.HomeRotation=Quaternion.identity;
-            string model = null;
-            Vector3 center=Vector3.zero, dimensions=Vector3.one, angles=Vector3.zero;
+            model = null;
+            center=Vector3.zero;dimensions=Vector3.one;angles=Vector3.zero;
             switch(kind)
             {
                 case ToolKind.Pencil:
                     model="workshop_pencil"; center=Vector3.zero; dimensions=new(.035f,.20f,.035f); break;
+                case ToolKind.ConcreteBucket:
+                    model="concrete_bucket"; center=Vector3.zero; dimensions=new(.30f,.25f,.30f); break;
                 case ToolKind.UtilityKnife:
                     model="utility_knife"; center=Vector3.zero; dimensions=new(.18f,.06f,.04f); break;
                 case ToolKind.Hammer:
@@ -246,21 +248,103 @@ namespace Freezer.Foundation
                 case ToolKind.Trowel:
                     model="trowel_01"; center=new(0,.004f,.014f);
                     dimensions=new(.18f,.095f,.33f); break;
+                case ToolKind.Screwdriver:
+                    model="flathead_screwdriver";center=new(0,0,.070f);dimensions=new(.065f,.065f,.263f);break;
+                case ToolKind.Paintbrush:
+                    model="decorator_brush";center=new(0,0,.061f);dimensions=new(.064f,.030f,.261f);break;
+                case ToolKind.Welder:
+                    model="weld_handpiece";center=new(0,-.008f,.078f);dimensions=new(.145f,.115f,.415f);break;
+                case ToolKind.NailGun:
+                    model="compact_nailer_oga"; center=new(0,.035f,.020f);dimensions=new(.11f,.255f,.306f);break;
                 case ToolKind.Drill:
                     model="vintage_hand_drill"; center=new(0,.036f,.016f);
                     dimensions=new(.17f,.14f,.37f); angles=new(-90,0,0); break;
             }
+            return model != null;
+        }
+
+        void BuildPaletteTool(ToolKind kind,Vector3 home)
+        {
+            if(!ToolVisualSpec(kind,out var model,out var center,out var size,out var angles) || !Resources.Load<GameObject>("WorkshopModels/"+model+"/Mesh"))return;
+            int previous=tools.Count;BuildTool(kind,home,true);
+            if(tools.Count!=previous+1)return;
+            var tool=tools[previous];tool.PaletteManaged=true;tool.Id="palette-tool:"+kind;tool.gameObject.SetActive(false);
+            var display=new GameObject(kind==ToolKind.UtilityKnife?"Utility knife display":kind+" display");display.transform.position=home;
+            if(!PlaceImported(model,display.transform,center,size,Quaternion.Euler(angles),out _))Destroy(display);
+        }
+        static void FindPencilTip(SiteObject tool,Bounds bounds)
+        {
+            var root=tool.transform;
+            float band=Mathf.Max(.0008f,bounds.size.y*.025f);
+            float highRadius=0,lowRadius=0;
+            int highCount=0,lowCount=0;
+            Vector3 high=Vector3.zero,low=Vector3.zero;
+            foreach(var filter in tool.GetComponentsInChildren<MeshFilter>(true)){
+                var mesh=filter.sharedMesh;if(!mesh || !mesh.isReadable)continue;
+                foreach(var vertex in mesh.vertices){
+                    var p=root.InverseTransformPoint(filter.transform.TransformPoint(vertex));
+                    float dx=p.x-bounds.center.x,dz=p.z-bounds.center.z;
+                    float radius=dx*dx+dz*dz;
+                    if(p.y>bounds.max.y-band){highCount++;high+=p;highRadius=Mathf.Max(highRadius,radius);}
+                    if(p.y<bounds.min.y+band){lowCount++;low+=p;lowRadius=Mathf.Max(lowRadius,radius);}
+                }
+            }
+            if(highCount==0 || lowCount==0 || Mathf.Min(highRadius,lowRadius)>=Mathf.Max(highRadius,lowRadius)*.60f)return;
+            bool highTip=highRadius<lowRadius;
+            tool.PencilTip=highTip?high/highCount:low/lowCount;
+            tool.PencilAxis=highTip?Vector3.up:Vector3.down;
+            tool.HasPencilTip=true;
+        }
+
+        static void FindScrewdriverTip(SiteObject tool,Bounds bounds)
+        {
+            float band=Mathf.Max(.001f,bounds.size.z*.045f);
+            Vector3 low=Vector3.zero,high=Vector3.zero;
+            int minCount=0,maxCount=0;
+            float minRadius=0,maxRadius=0;
+            foreach(var filter in tool.GetComponentsInChildren<MeshFilter>(true)){
+                var mesh=filter.sharedMesh;if(!mesh || !mesh.isReadable)continue;
+                foreach(var local in mesh.vertices){
+                    var p=tool.transform.InverseTransformPoint(filter.transform.TransformPoint(local));
+                    float dx=p.x-bounds.center.x,dy=p.y-bounds.center.y;
+                    float radius=dx*dx+dy*dy;
+                    if(p.z<bounds.min.z+band){low+=p;minCount++;minRadius=Mathf.Max(minRadius,radius);}
+                    if(p.z>bounds.max.z-band){high+=p;maxCount++;maxRadius=Mathf.Max(maxRadius,radius);}
+                }
+            }
+            if(minCount<1 || maxCount<1 || Mathf.Min(minRadius,maxRadius)>=Mathf.Max(minRadius,maxRadius)*.82f)return;
+            bool atFront=maxRadius<minRadius;
+            tool.ScrewdriverTip=atFront?high/maxCount:low/minCount;
+            tool.ScrewdriverAxis=atFront?Vector3.forward:Vector3.back;
+            tool.HasScrewdriverTip=true;
+        }
+
+        void BuildTool(ToolKind kind, Vector3 p, bool sourcedOnly=false)
+        {
+            var o=new GameObject(kind.ToString()); o.transform.position=p;
+            var t=o.AddComponent<SiteObject>(); t.IsTool=true; t.Tool=kind;
+            t.HomePosition=p; t.HomeRotation=Quaternion.identity;
+            ToolVisualSpec(kind,out var model,out var center,out var dimensions,out var angles);
             if (model != null && PlaceImported(model,o.transform,center,dimensions,Quaternion.Euler(angles),out var fitted))
             {
                 var box=o.AddComponent<BoxCollider>();
                 box.center=fitted.center;
                 box.size=Vector3.Max(fitted.size,new Vector3(.035f,.035f,.035f));
+                if(kind==ToolKind.Pencil)FindPencilTip(t,fitted);
+                if(kind==ToolKind.UtilityKnife){
+                    var point=new GameObject("FoundationWorkingTip").transform;
+                    point.SetParent(o.transform,false);
+                    point.localPosition=new Vector3(fitted.max.x,fitted.center.y,fitted.center.z);
+                    t.WorkingTip=point;
+                }
+                if(kind==ToolKind.Screwdriver)FindScrewdriverTip(t,fitted);
+                if(kind==ToolKind.Welder || kind==ToolKind.Paintbrush)t.WorkingTip=System.Array.Find(o.GetComponentsInChildren<Transform>(true),tr=>tr.name=="FoundationWorkingTip");
                 t.Body=o.AddComponent<Rigidbody>(); t.Body.isKinematic=true;
                 tools.Add(t);
                 return;
             }
             // Never put fabricated pencil or utility knife geometry in the player's hand.
-            if(kind==ToolKind.UtilityKnife || kind==ToolKind.Pencil){Destroy(o);return;}
+            if(sourcedOnly || kind==ToolKind.UtilityKnife || kind==ToolKind.Pencil){Destroy(o);return;}
             // Geometry fallback for an editable project that hasn't restored its asset pack.
             void Part(string n,Vector3 offset,Vector3 size,Material m) => Box(n,offset,size,m,o.transform);
             switch(kind)

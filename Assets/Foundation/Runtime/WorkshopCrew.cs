@@ -19,7 +19,7 @@ namespace Freezer.Foundation
         [Serializable] sealed class Packet
         {
             public string kind,code,token,tool;
-            public int version,epoch,revision,badge;
+            public int version,epoch,revision,badge,quantity,stock,variant;
             public bool editor,left,right,lights,shutter;
             public Vector3 head,lh,rh,point;
             public Quaternion rotation;
@@ -202,6 +202,12 @@ namespace Freezer.Foundation
                 CrewRejected++;pendingReply="Edit declined. Check your role and try again.";return;
             }
             nextEdit=CrewTime+.22f;
+            if(p.tool=="materialOrder"){CrewRejected++;pendingReply="Use the wrist palette for materials.";return;}
+            if(p.tool=="materialPlace"){
+                if(ApplyGuestMaterialPlacement(p))pendingReply="Material placed.";
+                else{CrewRejected++;pendingReply="The host could not place that. Aim at a clear surface nearby.";}
+                return;
+            }
             if(!ApplyCrewEdit(p)){
 #if FOUNDATION_CREW_TEST
                 Debug.Log($"[Foundation] Edit geometry rejected: tool={p.tool} point={p.point} head={peerHead}");
@@ -221,7 +227,7 @@ namespace Freezer.Foundation
             }
             switch(p.kind){
                 case "pose":ApplyPeerPose(p);break;
-                case "role":if(!p.editor){CancelGuestRack();CancelGuestSaw();mixerPosePending=false;StopMixerTransport();}crewEpoch=p.epoch;crewEditor=p.editor;RefreshCrewUI();Tell(crewEditor?"Editor access granted.":"Viewer access active.");break;
+                case "role":if(!p.editor){if(SpawnPaletteOpen)CloseSpawnPalette();CancelGuestRack();CancelGuestSaw();mixerPosePending=false;StopMixerTransport();}crewEpoch=p.epoch;crewEditor=p.editor;RefreshCrewUI();Tell(crewEditor?"Editor access granted.":"Viewer access active.");break;
                 case "site":ValidateWorkshop(p.world);siteBorrowed=true;ApplyReplica(p.world);SetCrewGarage(p.lights,p.shutter);SetShutterTravel(p.world.Shutter!=null?p.world.Shutter.Travel:(p.shutter?1f:0f));replicaRevision=p.revision;AttachGuestRack();RefreshCrewUI();break;
                 case "sawGrant":GrantGuestSaw(p);break;
                 case "sawRevoke":if(p.code==guestSawRequest)CancelGuestSaw();break;
@@ -229,13 +235,13 @@ namespace Freezer.Foundation
                 case "rackRevoke":if(p.code==guestRackRequest)CancelGuestRack();break;
                 case "move":
                     if(p.mixer!=null)SyncMixerPose(p.mixer);
-                    if(p.motion==null||p.motion.Length>409)throw new InvalidDataException();
+                    if(p.motion==null||p.motion.Length>400+tools.Count)throw new InvalidDataException();
                     foreach(var m in p.motion){
                         if(m==null||m.id==null||!FinitePoint(m.p)||!Unit(m.q))throw new InvalidDataException();
                         if(replica.TryGetValue(m.id,out var item)){if(item!=held && item!=leftHeld)item.transform.SetPositionAndRotation(m.p,m.q);}
                         else if(m.id.StartsWith("tool-",StringComparison.Ordinal) && Enum.TryParse<ToolKind>(m.id.Substring(5),out var tool)){
                             var remoteTool=tools.FirstOrDefault(t=>t.Tool==tool);
-                            if(remoteTool && remoteTool!=guestSaw){remoteTool.Body.isKinematic=true;remoteTool.transform.SetPositionAndRotation(m.p,m.q);}
+                            if(remoteTool && remoteTool.gameObject.activeSelf && remoteTool!=guestSaw){remoteTool.Body.isKinematic=true;remoteTool.transform.SetPositionAndRotation(m.p,m.q);}
                         }
                     }
                     break;
@@ -281,7 +287,7 @@ namespace Freezer.Foundation
                 if(CrewTime>=nextMotion){
                     nextMotion=CrewTime+.30f;
                     var changed=new List<Movable>();
-                    foreach(var piece in pieces.Concat(tools)){
+                    foreach(var piece in pieces.Concat(tools).Where(p=>p && p.gameObject.activeSelf)){
                         var t=piece.transform;
                         if(sentMotion.TryGetValue(piece.IsTool?"tool-"+piece.Tool:piece.Id,out var last) && (last.position-t.position).sqrMagnitude<.000025f && Quaternion.Angle(last.rotation,t.rotation)<.8f)continue;
                         var id=piece.IsTool?"tool-"+piece.Tool:piece.Id;
@@ -302,6 +308,30 @@ namespace Freezer.Foundation
             nextPose=CrewTime+.10f;
             Send(new Packet{kind="pose",badge=badgeIndex,head=eyes.position,rotation=eyes.rotation,left=leftTracked,right=rightTracked,
                 lh=leftAnchor.position,rh=rightAnchor.position});
+        }
+
+        static bool CanAcceptCrewPlacement(bool hosting,bool signedIn,bool editor,bool pose,bool rightTracked,
+           float poseAge,int count,int epoch,int revision,int requestedEpoch,int requestedRevision)
+        {
+            return hosting && signedIn && editor && pose && rightTracked && poseAge>=0 && poseAge<=1f &&
+                   count<400 && epoch==requestedEpoch && revision==requestedRevision;
+        }
+        bool ApplyGuestMaterialPlacement(Packet p)
+        {
+            if(p.version!=3 || !CanAcceptCrewPlacement(Hosting,authenticated,crewEditor,hasPose,peerRackRightTracked,
+               CrewTime-peerRackPoseTime,pieces.Count,crewEpoch,crewRevision,p.epoch,p.revision) ||
+               (peerRackRight-peerHead).sqrMagnitude>1.45f*1.45f ||
+               !CrewMaterialAllowed(p.stock,p.variant) || !FinitePoint(p.point) || !InSite(p.point) ||
+               !ResolveSpawnSelection(p.stock,p.variant,out var stock,out var size))return false;
+            var delta=p.point-peerRackRight;
+            if(delta.sqrMagnitude<.01f || delta.sqrMagnitude>3.2f*3.2f ||
+               (p.point-peerHead).sqrMagnitude>3.2f*3.2f)return false;
+            Physics.SyncTransforms();
+            var rayHit=AimCrewSurface(peerRackRight,delta);
+            if(!rayHit.HasValue || (rayHit.Value.point-p.point).sqrMagnitude>.12f*.12f ||
+               !CheckSpawnClearance(rayHit.Value,size,peerHead,3.2f,null,out var position,true))return false;
+            Spawn(stock,size,position,Quaternion.identity);
+            return true;
         }
 
         bool ApplyCrewEdit(Packet p)
@@ -338,6 +368,7 @@ namespace Freezer.Foundation
                 case "Join":
                     if(!target)return false;
                     if(target.Stock==StockKind.Concrete)return AnchorFooting(target,hit.point);
+                    if(target.Stock==StockKind.Timber || IsSteelStock(target.Stock))return false; // No client shortcut around physical joining.
                     int links=joints.Count;JoinNear(target);return links<joints.Count;
                 case "Dig":return hit.collider is TerrainCollider && Excavate(hit.point);
                 default:return false;
@@ -367,6 +398,7 @@ namespace Freezer.Foundation
         void ApplyReplica(WorldData w)
         {
             if(replicaRevision<0)ResetWorkshop();
+            SyncReplicaPaletteTools(w.PlacedTools);
             var present=new HashSet<string>();
             foreach(var p in w.Pieces){
                 present.Add(p.Id);
@@ -378,6 +410,7 @@ namespace Freezer.Foundation
                     replica[p.Id]=old;old.Body.isKinematic=true;
                 }
                 if(old!=held && old!=leftHeld)old.transform.SetPositionAndRotation(p.Position,p.Rotation);old.WasCut=p.WasCut;
+                old.SupplyUnits=p.SupplyUnits;RefreshAggregateFill(old);old.PaintColour=p.PaintColour;RefreshPaintPot(old);RestorePaint(old,p.Paint);RestoreIncisions(old,p.Incisions);
                 if(p.DrywallScored && !old.DrywallScored)SetDrywallScore(old,p.DrywallScoreX);
                 for(int i=old.Marks.Count;i<p.Marks.Count;i++)AddMark(old,p.Marks[i]);
             }
@@ -389,15 +422,30 @@ namespace Freezer.Foundation
                 soil.SetHeights(0,0,h);digs.Clear();
             }
             for(int i=digs.Count;i<w.Excavations.Count;i++)Excavate(w.Excavations[i],true,true);
-            RestoreConcrete(w.Concrete);
+            RestoreConcrete(w.Concrete);ApplySurveyReplica(w.SurveyLines);
             if(w.Mixer!=null)SyncMixerPose(w.Mixer);
             signedOrders=w.SignedOrders;orderAccepted=w.OrderAccepted;
         }
 
+        void SyncReplicaPaletteTools(List<ToolPlacementData> placements)
+        {
+            foreach(var tool in tools){
+                if(!tool || !tool.PaletteManaged)continue;
+                var saved=placements?.Find(p=>p.Kind==tool.Tool);
+                if(saved==null){
+                    if(tool==guestSaw)CancelGuestSaw();
+                    tool.gameObject.SetActive(false);continue;
+                }
+                if(tool==guestSaw)continue;
+                tool.Body.isKinematic=true;tool.Body.detectCollisions=true;
+                tool.transform.SetPositionAndRotation(saved.Position,saved.Rotation);
+                tool.gameObject.SetActive(true);
+            }
+        }
+
         void SetCrewGarage(bool lights,bool closed)
         {
-            lit=lights;
-            foreach(var lamp in lamps)lamp.enabled=lights;
+            SetGaragePracticalLights(lights);
             SetShutterTravel(closed?1f:0f);
         }
 

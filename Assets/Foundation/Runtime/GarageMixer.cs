@@ -16,12 +16,14 @@ namespace Freezer.Foundation
         Transform mixerFrame,mixerYoke,mixerDrum,mixerLeftWheel,mixerRightWheel,mixerTiltWheel,mixerLoad,mixerWater;
         Quaternion restYoke,restDrum,restTilt,restLeftWheel,restRightWheel;
         bool holdingMixer,heldByGrip,heldByLeft;
+        bool mixerTiltGrip,mixerTiltGripLeft; float mixerTiltStart,mixerTiltStartAngle,manualMixerTilt;
         Vector3 previousDriver,previousMixerLocation;
         float tiltAngle,drumAngle,wheelAngle;
         Material mixerRubber,mixerOrange,mixerMetal,mixerStone,mixerBinder,mixerLiquid;
         ParticleSystem mixerParticles;
         Mesh wetStream;
         MeshRenderer wetStreamRenderer;
+        GameObject bucketFillVisual; Vector3 bucketPourOrigin;
         readonly Vector3[] streamRings=new Vector3[9*9];
         int lastCement,lastAggregate,lastWater;
         bool tippedLastFrame;
@@ -138,10 +140,10 @@ namespace Freezer.Foundation
             var motor=new Vector3(-sideSign*.47f,.90f,-.045f);
             MixerPart(PrimitiveType.Cube,"Motor switch enclosure",motor,new(.14f,.16f,.24f),iron);
             var start=motor+new Vector3(-sideSign*.077f,.033f,0);
-            MixerPart(PrimitiveType.Cube,"Motor start switch",start,new(.035f,.070f,.077f),enamel);
+            mixerStartPaddle=MixerPart(PrimitiveType.Cube,"Motor start switch",start,new(.035f,.070f,.077f),enamel).transform;
             MixerSwitch("mix","Start mixing",start,new(.09f,.115f,.154f));
             var flush=new Vector3(-sideSign*.46f,.46f,.25f);
-            MixerPart(PrimitiveType.Cube,"Washout lever",flush,new(.085f,.095f,.17f),mixerLiquid);
+            mixerWashLever=MixerPart(PrimitiveType.Cube,"Washout lever",flush,new(.085f,.095f,.17f),mixerLiquid).transform;
             MixerSwitch("washout","Wash out drum",flush,new(.13f,.15f,.21f));
             mixerLoad=MixerPart(PrimitiveType.Cylinder,"Batch in drum",Vector3.zero,new(.42f,.011f,.42f),mixerStone,mixerFrame).transform;
             // A short steel discharge shoe bridges the tipped drum and the
@@ -231,7 +233,7 @@ namespace Freezer.Foundation
             mixerFrame.SetPositionAndRotation(ground,Quaternion.Euler(0,heading,0));
             Physics.SyncTransforms();
         }
-        public void ResetMixerPose(){StopMixerTransport();SetMixerPose(MixerHome,0);}
+        public void ResetMixerPose(){StopMixerTransport();ResetMixerContacts();ResetMixerGroundPour();SetMixerPose(MixerHome,0);}
         public void StopMixerTransport(){holdingMixer=false;heldByGrip=false;}
         bool BeginMixerHandle()
         {
@@ -247,6 +249,23 @@ namespace Freezer.Foundation
             heldByGrip=true;heldByLeft=left;return true;
         }
         void EndMixerGrip(bool left){if(heldByGrip&&heldByLeft==left)StopMixerTransport();}
+        bool TryMixerTiltGrip(bool left,Transform hand)
+        {
+            var control=MixerControlFor("pour");
+            if(!hand || !control || mixerTiltGrip || holdingMixer || !hardwareXR || IsMainMenuOpen())return false;
+            var collider=control.GetComponent<Collider>();
+            if(!collider || (collider.ClosestPoint(hand.position)-hand.position).sqrMagnitude>.12f*.12f)return false;
+            if(CrewGuest){Tell("Only the host can tip the mixer physically.");return true;}
+            mixerTiltGrip=true;mixerTiltGripLeft=left;mixerTiltStart=hand.position.y;mixerTiltStartAngle=tiltAngle;manualMixerTilt=tiltAngle;
+            ResetMixerGroundPour();
+            return true;
+        }
+        void UpdateMixerTiltGrip(Transform hand)
+        {
+            if(!mixerTiltGrip || !hand)return;
+            manualMixerTilt=Mathf.Clamp(mixerTiltStartAngle+(mixerTiltStart-hand.position.y)*260f,0f,78f);
+        }
+        void EndMixerTiltGrip(bool left){if(mixerTiltGrip && mixerTiltGripLeft==left){mixerTiltGrip=false;ResetMixerGroundPour();}}
 
         public void StepMixerHandle(Vector3 driver,float dt)
         {
@@ -330,9 +349,11 @@ namespace Freezer.Foundation
             effectTime+=dt;
             while(effectTime>=.025f)
             {
-                effectTime-=.025f;bool pour=effectKey=="pour";
-                var start=pour?MixerSpout:MixerControlFor(effectKey).position+Vector3.up*.066f;
-                var destination=pour?MixerSpout+Vector3.down*.72f:mixerYoke.position+Vector3.up*.25f+mixerFrame.forward*.13f;
+                effectTime-=.025f;bool bucketPour=effectKey=="bucket";bool pour=effectKey=="pour" || bucketPour;
+                bool gravel=effectKey=="gravel";
+                var start=bucketPour?bucketPourOrigin:pour?MixerSpout:effectKey=="cement" && Time.unscaledTime<physicalCementOriginUntil?physicalCementOrigin:effectKey=="water" && Time.unscaledTime<physicalWaterOriginUntil?physicalWaterOrigin:
+                    gravel || (effectKey=="aggregate" && Time.unscaledTime<physicalAggregateOriginUntil)?physicalAggregateOrigin:MixerControlFor(effectKey).position+Vector3.up*.066f;
+                var destination=gravel?gravelPourDestination:bucketPour?bucketPourOrigin+Vector3.down*.55f:pour?MixerSpout+Vector3.down*.72f:mixerYoke.position+Vector3.up*.25f+mixerFrame.forward*.13f;
                 float travel=pour?.36f:.43f;
                 var v=(destination-start)/travel-Physics.gravity*.9f*travel*.5f;
                 var emit=new ParticleSystem.EmitParams{
@@ -347,13 +368,27 @@ namespace Freezer.Foundation
         internal void TickMixer()
         {
             if(!eyes||!mixerFrame)return;
+            if(!bucketFillVisual && mixerLoad){
+                var bucket=tools.Find(t=>t && t.Tool==ToolKind.ConcreteBucket);
+                var source=mixerLoad.GetComponent<MeshFilter>();
+                if(bucket && source && source.sharedMesh){
+                    bucketFillVisual=new GameObject("Wet concrete in bucket");bucketFillVisual.transform.SetParent(bucket.transform,false);
+                    bucketFillVisual.transform.localPosition=Vector3.up*.075f;bucketFillVisual.transform.localScale=new Vector3(.18f,.006f,.18f);
+                    bucketFillVisual.AddComponent<MeshFilter>().sharedMesh=source.sharedMesh;
+                    bucketFillVisual.AddComponent<MeshRenderer>().sharedMaterial=concrete;
+                }
+            }
+            if(bucketFillVisual){
+                bucketFillVisual.SetActive(bucketCharges>0);
+                bucketFillVisual.transform.localPosition=Vector3.up*Mathf.Lerp(-.064f,.075f,BucketFillFraction);
+            }
             float dt=Mathf.Min(.10f,Time.unscaledDeltaTime);
             if(holdingMixer)StepMixerHandle(eyes.position,dt);
             var p=MixerPosition;var travel=p-previousMixerLocation;previousMixerLocation=p;
             if(travel.sqrMagnitude<.5f)wheelAngle+=Vector3.Dot(travel,mixerFrame.forward)*Mathf.Rad2Deg/.10f;
             mixerLeftWheel.localRotation=restLeftWheel*Quaternion.Euler(wheelAngle,0,0);
             mixerRightWheel.localRotation=restRightWheel*Quaternion.Euler(wheelAngle,0,0);
-            tiltAngle=Mathf.MoveTowards(tiltAngle,MixerTipped?78f:0,dt*109f);
+            tiltAngle=Mathf.MoveTowards(tiltAngle,mixerTiltGrip?manualMixerTilt:(MixerTipped?78f:0),dt*109f);
             if(MixerRunning)drumAngle=Mathf.Repeat(drumAngle+dt*105f,360f);
             mixerYoke.localRotation=restYoke*Quaternion.Euler(tiltAngle,0,0);
             mixerDrum.localRotation=restDrum*Quaternion.Euler(0,drumAngle,0);

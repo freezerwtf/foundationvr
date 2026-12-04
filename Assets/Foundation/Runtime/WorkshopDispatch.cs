@@ -28,8 +28,11 @@ namespace Freezer.Foundation
 
         void ResetWorkshop()
         {
-            ResetConcrete();ResetMixerPose();SetShutterTravel(0);
+            ResetSurvey();ResetConcrete();ResetMixerPose();SetShutterTravel(0);
             crewRevision++;Release(ref held);Release(ref leftHeld);Recall();CloseSupply();
+            foreach(var tool in tools)if(tool && tool.PaletteManaged){tool.PaintCharge=0;tool.gameObject.SetActive(false);}
+            paintDip=null;paintSurface=null;
+            placedNails.Clear();hammerHeadKnown=false;ResetPencilStroke();ResetShovelStroke();ResetWeldContact();ResetManualScrewdriver();nextBladeDig=0;
             foreach(var old in pieces){old.gameObject.SetActive(false);Destroy(old.gameObject);}
             pieces.Clear();joints.Clear();digs.Clear();signedOrders=0;orderAccepted=false;tutorial=-1;tutorialPaused=false;
             int res=soil.heightmapResolution;

@@ -6,6 +6,9 @@ namespace Freezer.Foundation
     public sealed partial class FoundationWorld
     {
         Material paint, enamel, iron, brass, porcelain, cement, liner, millwork, benchTimber, paper, lampLens, oxide;
+        Light portalDaylight;
+        const float PortalDaylightMax=.84f;
+        static readonly Vector2[] StripLayout={new(-2.12f,4.76f),new(2.08f,5.26f)};
         Transform shutterPull,shutterPullOutside,shutterStrap,shutterStrapOutside; bool shutterGripLeft,shutterGripRight,desktopShutterGrip; float shutterGripStart,shutterGripTravel,shutterTravel,shutterGripPitch;
         Material Shaded(string name,Color color,float gloss=.13f)
         {
@@ -15,8 +18,8 @@ namespace Freezer.Foundation
 
         void BuildGarageInterior()
         {
-            paint=Surface("concrete_block_wall_03",new(.82f,.80f,.75f),.06f,0,Vector2.one*.59f);
-            paint.SetFloat("_BumpScale",.46f);
+            paint=Surface("concrete_block_wall_03",new(.90f,.88f,.83f),.06f,0,Vector2.one*.67f);
+            paint.SetFloat("_BumpScale",.32f);
             enamel=new Material(paint){name="Mineral green enamel",color=new(.43f,.59f,.58f)};
             cement=new Material(concrete){name="Steel-trowelled slab",mainTextureScale=new(.43f,.43f),color=new(1.39f,1.43f,1.46f)};
             cement.SetFloat("_GlossMapScale",.18f);cement.SetFloat("_BumpScale",.42f);
@@ -28,9 +31,9 @@ namespace Freezer.Foundation
             liner=Surface("rusty_metal_shutter",new(.41f,.48f,.46f),.13f,.18f,new(.48f,.64f));
             liner.SetFloat("_GlossMapScale",.35f);liner.color=new(.92f,.98f,1.04f);
             millwork=new Material(wood){name="Cut timber",color=new(1.13f,1.07f,.95f),mainTextureScale=new(.66f,.66f)};
-            benchTimber=new Material(millwork){name="Cut timber",color=new(.72f,.63f,.52f)};
+            benchTimber=new Material(millwork){name="Cut timber",color=new(.94f,.79f,.61f)};
             lampLens=Shaded("Opal light cover",new(.84f,.84f,.73f),.04f);
-            lampLens.EnableKeyword("_EMISSION");lampLens.SetColor("_EmissionColor",new Color(.24f,.23f,.18f));
+            lampLens.EnableKeyword("_EMISSION");SetGaragePracticalLights(lit);
 
             LightGarage();
             BuildGarageShell();
@@ -39,25 +42,23 @@ namespace Freezer.Foundation
             BuildMixer();
             BuildWorkshopSwitchgear();
 
-            BuildTool(ToolKind.Hammer,new(-1.17f,1.60f,6.46f));
-            BuildTool(ToolKind.Pencil,new(-.85f,1.55f,6.45f));
-            BuildTool(ToolKind.HandSaw,new(-.20f,1.64f,6.43f));
-            BuildTool(ToolKind.Drill,new(.70f,1.21f,6.32f));
-            BuildTool(ToolKind.Welder,new(-2.35f,1.21f,6.20f));
-            BuildTool(ToolKind.Trowel,new(1.42f,1.19f,6.32f));
-            BuildTool(ToolKind.Shovel,new(-3.72f,.86f,1.18f));
-            BuildTool(ToolKind.NailGun,new(-1.15f,1.21f,6.12f));
-            BuildTool(ToolKind.ConcreteBucket,new(2.47f,.32f,5.63f));
-            // Never manufacture a placeholder if the licensed knife asset is absent.
-            if(Resources.Load<GameObject>("WorkshopModels/utility_knife/Mesh"))BuildTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
+            BuildPaletteTool(ToolKind.Hammer,new(-1.17f,1.60f,6.46f));
+            BuildPaletteTool(ToolKind.Pencil,new(-.85f,1.55f,6.45f));
+            BuildPaletteTool(ToolKind.HandSaw,new(-.20f,1.64f,6.43f));
+            BuildPaletteTool(ToolKind.Drill,new(.70f,1.21f,6.32f));
+            BuildPaletteTool(ToolKind.Welder,new(-2.35f,1.21f,6.20f));
+            BuildPaletteTool(ToolKind.Trowel,new(1.42f,1.19f,6.32f));
+            BuildPaletteTool(ToolKind.Shovel,new(-3.10f,.72f,1.42f));
+            BuildPaletteTool(ToolKind.NailGun,new(-1.15f,1.21f,6.29f));
+            BuildPaletteTool(ToolKind.ConcreteBucket,new(2.47f,.245f,5.63f));
+            BuildPaletteTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
         }
-
         void LightGarage()
         {
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=new(.81f,.84f,.87f);
-            RenderSettings.ambientEquatorColor=new(.66f,.69f,.70f);
-            RenderSettings.ambientGroundColor=new(.55f,.53f,.48f);
+            RenderSettings.ambientSkyColor=new(.68f,.72f,.78f);
+            RenderSettings.ambientEquatorColor=new(.54f,.55f,.56f);
+            RenderSettings.ambientGroundColor=new(.43f,.40f,.37f);
             RenderSettings.reflectionIntensity=.24f;
             var shader=Shader.Find("Skybox/Procedural");
             if(shader)
@@ -71,20 +72,39 @@ namespace Freezer.Foundation
             sun.transform.rotation=Quaternion.Euler(51,41,0);
             sun.shadows=LightShadows.Hard;sun.shadowStrength=.32f;sun.shadowBias=.075f;
             RenderSettings.sun=sun;
-            // Independent broad daylight fill recovers dark tool faces under the
-            // roof. It has no shadowmap and shares the two-pixel-light limit.
-            var fill=new GameObject("Diffuse bay lighting").AddComponent<Light>();
-            fill.type=LightType.Directional;fill.shadows=LightShadows.None;fill.renderMode=LightRenderMode.ForcePixel;
-            fill.color=new(.92f,.966f,1f);fill.intensity=.43f;
-            fill.transform.rotation=Quaternion.Euler(29,-26,0);lamps.Add(fill);
-            // Wide diffuse practicals have no shadows or specular hotspots overhead.
-            foreach(float x in new[]{-2.05f,2.05f})
-            {
+            // Treat the open garage front as one broad, cool source. It occupies
+            // the existing second pixel-light slot and has no extra shadow pass.
+            portalDaylight=new GameObject("Open shutter daylight").AddComponent<Light>();
+            portalDaylight.type=LightType.Spot;portalDaylight.shadows=LightShadows.None;
+            portalDaylight.renderMode=LightRenderMode.ForcePixel;portalDaylight.color=new(.87f,.94f,1f);
+            portalDaylight.range=10.2f;portalDaylight.spotAngle=95f;portalDaylight.innerSpotAngle=58f;
+            portalDaylight.transform.SetPositionAndRotation(new(0,2.23f,-1.18f),Quaternion.Euler(10,0,0));
+            UpdatePortalDaylight();
+            foreach(var location in StripLayout){
                 var lamp=new GameObject("Bench strip bounce").AddComponent<Light>();
-                lamp.type=LightType.Point;lamp.transform.position=new(x,2.68f,5.44f);
-                lamp.color=new(1f,.90f,.72f);lamp.intensity=.95f;lamp.range=5.3f;
+                lamp.type=LightType.Point;lamp.transform.position=new(location.x,2.79f,location.y);
+                lamp.color=new(1f,.955f,.86f);lamp.intensity=1.21f;lamp.range=4.8f;
                 lamp.renderMode=LightRenderMode.ForceVertex;lamp.shadows=LightShadows.None;lamps.Add(lamp);
             }
+            SetGaragePracticalLights(lit);
+        }
+
+        static float PortalIntensity(float shutter)
+        {
+            float open=1f-Mathf.Clamp01(shutter);
+            return PortalDaylightMax*open*open;
+        }
+        void UpdatePortalDaylight()
+        {
+            if(!portalDaylight)return;
+            portalDaylight.intensity=PortalIntensity(shutterTravel);
+            portalDaylight.enabled=portalDaylight.intensity>.001f;
+        }
+        void SetGaragePracticalLights(bool enabled)
+        {
+            lit=enabled;
+            foreach(var lamp in lamps)if(lamp)lamp.enabled=enabled;
+            if(lampLens)lampLens.SetColor("_EmissionColor",enabled?new Color(.81f,.77f,.68f):Color.black);
         }
 
         static readonly Vector3 SawFencePoint=new(-2.94f,1.20f,5.96f);
@@ -119,15 +139,14 @@ namespace Freezer.Foundation
             var galvanized=Shaded("Galvanized door",new(.53f,.55f,.55f),.19f);
             for(int n=0;n<6;n++)Panel(galvanized,new(0,2.66f+n*.051f,.075f),new(6.12f,.046f,.117f));
             Panel(iron,new(0,2.635f,.075f),new(6.13f,.029f,.13f));
-            foreach(float z in new[]{2.19f,5.60f})
-            {
-                Panel(iron,new(0,3.18f,z),new(1.79f,.06f,.144f));
-                Panel(lampLens,new(0,3.14f,z),new(1.68f,.035f,.105f));
+            foreach(var strip in StripLayout){
+                Panel(iron,new(strip.x,3.18f,strip.y),new(1.79f,.06f,.144f));
+                Panel(lampLens,new(strip.x,3.14f,strip.y),new(1.68f,.035f,.105f));
             }
             Panel(iron,new(0,.121f,.12f),new(8.05f,.002f,.026f));
             Panel(dark,new(0,.1207f,3.65f),new(8.04f,.001f,.006f));
             bay.Finish();
-            shutterPanel=Box("Roller shutter panel",new(0,1.38f,.15f),new(6.13f,2.70f,.106f),galvanized);
+            shutterPanel=Box("Roller shutter panel",new(0,1.38f,.15f),new(6.13f,2.70f,.106f),liner);
             shutterPanel.SetActive(false);
             // Pull strap remains reachable from either side when the door is raised.
             shutterStrap=Box("Shutter pull strap",new(-2.91f,2.04f,.25f),new(.035f,1.05f,.035f),iron).transform;
@@ -151,6 +170,7 @@ namespace Freezer.Foundation
         void SetShutterTravel(float travel)
         {
             shutterTravel=Mathf.Clamp01(travel);
+            UpdatePortalDaylight();
             float height=2.70f*shutterTravel;
             shutterPanel.SetActive(height>.002f);
             shutterPanel.transform.localScale=new Vector3(6.13f,Mathf.Max(.002f,height),.106f);
@@ -184,21 +204,27 @@ namespace Freezer.Foundation
         {
             var fit=new GarageFabrication("Joinery bench, drawers and fabrication table");
             void P(Material m,float x,float y,float z,float w,float h,float d)=>fit.Part(m,new(x,y,z),new(w,h,d));
-            ImportedFixture("painted_wooden_table",new(.03f,.12f,6.39f),new(3.64f,.94f,.55f),180,true);
-            for(int j=0;j<3;j++)P(benchTimber,.03f,1.082f,6.21f+j*.18f,3.68f,.046f,.18f);
-            fit.Solid(new(.03f,1.065f,6.39f),new(3.68f,.08f,.55f));
-            foreach(float x in new[]{-1.59f,1.65f})fit.Solid(new(x,.58f,6.39f),new(.12f,.92f,.46f));
-            P(benchTimber,-.05f,.758f,6.39f,2.90f,.53f,.46f);
-            foreach(float x in new[]{-.98f,-.045f,.89f})for(int j=0;j<3;j++)
-            {
-                float y=.58f+j*.158f;
-                P(millwork,x,y,6.13f,.904f,.145f,.036f);
-                P(iron,x,y+.018f,6.098f,.18f,.02f,.036f);
+            ImportedFixture("painted_wooden_table",new(.03f,.12f,6.39f),new(3.64f,.94f,.36f),180,true);
+            for(int j=0;j<2;j++)P(benchTimber,.03f,1.082f,6.30f+j*.18f,3.68f,.046f,.18f);
+            fit.Solid(new(.03f,1.065f,6.39f),new(3.68f,.08f,.36f));
+            foreach(float x in new[]{-1.59f,1.65f})fit.Solid(new(x,.58f,6.39f),new(.12f,.92f,.32f));
+            // Keep the wall bench shallow and match the reference's open left shelves
+            // and right-hand stack of drawers, rather than a three-column solid block.
+            P(benchTimber,.96f,.653f,6.39f,1.17f,.84f,.315f);
+            fit.Solid(new(.96f,.65f,6.39f),new(1.17f,.84f,.315f));
+            for(int row=0;row<3;row++){
+                float y=.372f+row*.257f;
+                P(millwork,.96f,y,6.219f,1.105f,.240f,.038f);
+                P(iron,.96f,y+.039f,6.190f,.21f,.022f,.041f);
             }
-            P(benchTimber,0,.356f,6.39f,2.90f,.046f,.46f);
-            ImportedFixture("plastic_container",new(-.50f,.38f,6.39f),new(.55f,.25f,.38f),180);
+            foreach(float level in new[]{.306f,.649f})
+                P(benchTimber,-.625f,level,6.39f,1.97f,.044f,.34f);
+            P(benchTimber,.35f,.603f,6.39f,.047f,.82f,.34f);
+            ImportedFixture("plastic_container",new(-1.13f,.671f,6.39f),new(.67f,.23f,.29f),180);
+            ImportedFixture("plastic_container",new(-.33f,.671f,6.39f),new(.58f,.22f,.27f),180);
+            ImportedFixture("plastic_container",new(-.79f,.328f,6.39f),new(.70f,.28f,.29f),180);
             ImportedFixture("metal_toolbox",new(1.08f,1.105f,6.43f),new(.47f,.31f,.31f),180);
-            ImportedFixture("bench_vice_01",new(-1.45f,1.105f,6.14f),new(.45f,.32f,.39f),180);
+            ImportedFixture("bench_vice_01",new(-1.45f,1.105f,6.25f),new(.45f,.32f,.39f),180);
             var board=Shaded("Oil tempered perforated board",new(.49f,.329f,.19f),.06f);
             P(benchTimber,.02f,1.82f,6.72f,3.64f,1.26f,.14f);
             P(board,.02f,1.82f,6.63f,3.56f,1.19f,.055f);
@@ -215,7 +241,8 @@ namespace Freezer.Foundation
             P(iron,.98f,1.95f,6.545f,1.19f,.05f,.05f);
             PlaceImported("combination_wrench",null,new(.65f,1.83f,6.511f),new(.073f,.32f,.055f),Quaternion.Euler(90,0,-5),out _);
             PlaceImported("tongue_groove_pliers",null,new(.99f,1.84f,6.508f),new(.096f,.245f,.057f),Quaternion.Euler(90,0,4),out _);
-            PlaceImported("flathead_screwdriver",null,new(1.26f,1.83f,6.508f),new(.047f,.24f,.053f),Quaternion.identity,out _);
+            BuildPaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));
+            BuildPaletteTool(ToolKind.Paintbrush,new(1.43f,1.20f,6.40f));
 
             ImportedFixture("painted_wooden_table",new(-2.91f,.12f,6.13f),new(1.72f,.985f,.95f),180,true);
             fit.Solid(new(-2.91f,1.06f,6.13f),new(1.72f,.09f,.95f));
@@ -225,6 +252,10 @@ namespace Freezer.Foundation
             P(iron,-2.94f,1.189f,5.96f,.014f,.004f,.48f);
             P(porcelain,-3.16f,1.217f,5.96f,.026f,.070f,.69f);
             ImportedFixture("old_drill_press",new(-3.48f,1.105f,6.22f),new(.44f,.87f,.53f),180);
+            var cartPosition=new Vector3(-3.48f,.124f,5.23f);
+            if(ImportedFixture("weld_station_cart",cartPosition,new(.54f,1.23f,.44f),10)){
+                fit.Solid(cartPosition+Vector3.up*.28f,new(.53f,.56f,.435f),"Welding cart footprint");
+            }
             // The open mechanic's chest rides on a drawer cabinet and four casters.
             P(red,-3.47f,.457f,4.46f,.81f,.55f,.55f);
             for(int j=0;j<3;j++)
@@ -286,34 +317,6 @@ namespace Freezer.Foundation
                     ImportedFixture("plastic_container",new(3.52f,1.905f,z+.24f),new(.41f,.28f,.46f),82);
                 }
                 else ImportedFixture("cement_bag",new(3.53f,1.905f,z),new(.43f,.20f,.68f),92);
-                // Two waist-high stock supports are set to the existing delivery
-                // coordinates. Even the shortest order lands on both crossbars.
-                float dropZ=rack==0?1.0f:3.03f;
-                float top=rack==0?1.299f:1.323f;
-                for(int side=-1;side<=1;side+=2)
-                {
-                    float x=1.55f+side*.22f;
-                    P(iron,x,top-.025f,dropZ,.052f,.05f,.38f);
-                    P(oxide,x,(top+.12f)*.5f,dropZ,.055f,top-.12f,.055f);
-                    P(iron,x,.154f,dropZ,.084f,.066f,.46f);
-                    stores.Solid(new(x,top-.025f,dropZ),new(.052f,.05f,.38f));
-                    stores.Solid(new(x,(top+.12f)*.5f,dropZ),new(.055f,top-.12f,.055f));
-                }
-                P(iron,1.55f,top-.13f,dropZ,.48f,.065f,.038f);
-                // The ordering controls have a solid reading rail bolted to the
-                // aisle-facing shelf upright. Players approach from inside the bay.
-                float stationZ=z-.38f;
-                P(iron,3.09f,1.16f,stationZ,.072f,.172f,.56f);
-                var kind=rack==0?StockKind.Timber:StockKind.Steel;
-                // Invisible pickup volume sits on the visible front stock, not on the shelving collider.
-                for(int level=1;level<=3;level++){
-                    float length=level==1?.60f:level==2?1.20f:1.60f;
-                    float y=(hasShelf?.235f+level*.423f:.2555f+level*.385f)+.0345f;
-                    var stock=new GameObject(kind+" rack pickup");stock.transform.position=new Vector3(3.04f,y,z);
-                    var pickup=stock.AddComponent<RackPickup>();pickup.Stock=kind;pickup.Slot=rack*3+level-1;
-                    pickup.Size=kind==StockKind.Timber?new Vector3(length,.055f,.135f):new Vector3(length,.045f,.055f);
-                    var volume=stock.AddComponent<BoxCollider>();volume.size=new Vector3(.10f,.18f,length);
-                }
             }
             const float bx=3.16f,bz=5.94f;
             P(millwork,bx,.172f,bz,1.13f,.078f,.79f);
@@ -323,14 +326,8 @@ namespace Freezer.Foundation
                 P((x+z+row)%5==0?oxide:brick,bx-.39f+x*.237f+(row%2)*.032f,.35f+row*.073f,bz-.215f+z*.143f,.23f,.069f,.136f);
             stores.Solid(new(bx,.45f,bz),new(1.10f,.66f,.78f));
             ImportedFixture("cement_bag",new(bx,.748f,bz),new(.68f,.19f,.41f),12);
-            var brickPickup=new GameObject("Brick stack pickup");brickPickup.transform.position=new Vector3(bx-.59f,.53f,bz);
-            var brickSource=brickPickup.AddComponent<RackPickup>();brickSource.Stock=StockKind.Brick;brickSource.Slot=6;brickSource.Size=new Vector3(.20f,.065f,.10f);
-            brickPickup.AddComponent<BoxCollider>().size=new Vector3(.10f,.30f,.66f);
             // Sheets are stocked low against the right wall, clear of the walking aisle.
             for(int i=0;i<3;i++)P(porcelain,3.94f-i*.025f,.78f,.75f,.018f,1.30f,.74f);
-            var sheets=new GameObject("Plasterboard stock pickup");sheets.transform.position=new Vector3(3.84f,.78f,.75f);
-            var sheetSource=sheets.AddComponent<RackPickup>();sheetSource.Stock=StockKind.Drywall;sheetSource.Slot=7;sheetSource.Size=new Vector3(1.20f,.0125f,.60f);
-            sheets.AddComponent<BoxCollider>().size=new Vector3(.12f,1.25f,.70f);
             stores.Finish();
         }
 
@@ -353,7 +350,7 @@ namespace Freezer.Foundation
             switches.Strut(iron,new(-3.59f,2.93f,.306f),new(-3.59f,2.93f,.20f),.035f,.036f);
             var lightSwitch=Box("Light switch",new(-3.59f,1.465f,.515f),new(.12f,.12f,.04f),porcelain);
             var lightAction=lightSwitch.AddComponent<SiteAction>();lightAction.Caption="Lights";
-            lightAction.Run=()=>{lit=!lit;foreach(var lamp in lamps)lamp.enabled=lit;crewRevision++;};
+            lightAction.Run=()=>{SetGaragePracticalLights(!lit);crewRevision++;};
             switches.Finish();
         }
     }

@@ -23,7 +23,7 @@ namespace Freezer.Foundation
         IEnumerator RunCrewTest()
         {
             yield return null;
-            var routine=crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
+            var routine=crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
             while(true){
                 object wait;
                 try{
@@ -32,7 +32,7 @@ namespace Freezer.Foundation
                 }catch(Exception e){Debug.LogException(e);Application.Quit(1);yield break;}
                 yield return wait;
             }
-            Debug.Log("[Foundation] "+crewTestSide+(crewTestSide=="sawauthority"||crewTestSide=="drywall"||crewTestSide=="title"||crewTestSide=="profile"||crewTestSide=="visual"||crewTestSide=="concrete"||crewTestSide=="hands"||crewTestSide=="handle"?" player checks passed.":" multiplayer game-player checks passed."));
+            Debug.Log("[Foundation] "+crewTestSide+(crewTestSide=="bucket"||crewTestSide=="cement"||crewTestSide=="sawauthority"||crewTestSide=="drywall"||crewTestSide=="title"||crewTestSide=="profile"||crewTestSide=="visual"||crewTestSide=="concrete"||crewTestSide=="hands"||crewTestSide=="handle"?" player checks passed.":" multiplayer game-player checks passed."));
             Application.Quit(0);
         }
         IEnumerator TitleSmoke()
@@ -53,8 +53,10 @@ namespace Freezer.Foundation
             Directory.CreateDirectory(Path.GetDirectoryName(legacy));
             string oldJson="{\"Schema\":1,\"Pieces\":[],\"Joints\":[],\"Excavations\":[]}";
             File.WriteAllText(legacy,oldJson);
+            string recovery=SlotPath(2);File.WriteAllText(recovery+".bak",oldJson);
             Press("NEW WORLD"); Press("SLOT 2");
             Require(atTitle && File.ReadAllText(legacy)==oldJson,"New world overwrote legacy save");
+            Press("SLOT 3");Require(atTitle && !File.Exists(recovery) && File.ReadAllText(recovery+".bak")==oldJson,"New world overwrote a backup-only slot");
             Press("SLOT 1");
             Require(!atTitle && !IsMainMenuOpen() && File.Exists(SavePath),"New free world failed");
             Require(view.cullingMask!= (1<<31),"World camera did not restore after title");
@@ -76,36 +78,236 @@ namespace Freezer.Foundation
             hardwareXR=oldHardware;eyes.localPosition=oldEye;eyes.localRotation=oldRotation;Destroy(wall);Physics.SyncTransforms();
             Debug.Log("[Foundation] Room-scale lean preserved camera; stick and teleport rejected wall crossing.");
             Physics.SyncTransforms();
+            // Along the aisle outside the cart, a player's collision capsule must have room
+            // to approach the shovel without entering the cart or the tool collider.
+            for(int step=0;step<=8;step++){
+                var approach=new Vector3(-2.55f,.12f,.62f+step*.10f);
+                Require(LandingClear(approach),"Shovel aisle approach obstructed at step "+step);
+            }
+            // Check a player-sized unobstructed approach in front of both pegboard tools.
+            foreach(float x in new[]{-1.17f,-.20f})
+                for(int step=0;step<=6;step++){
+                    var approach=new Vector3(x,.12f,5.30f+step*.10f);
+                    Require(LandingClear(approach),"Pegboard approach obstructed at "+x+" step "+step);
+                }
             foreach(var kind in new[]{ToolKind.Hammer,ToolKind.HandSaw,ToolKind.Shovel}){
                 var tool=tools.Single(t=>t.Tool==kind);var collider=tool.GetComponent<Collider>();
                 Require(collider && tool.GetComponentsInChildren<MeshFilter>().Length>0,"Licensed tool mesh or collider missing: "+kind);
                 foreach(float eyeHeight in new[]{1.28f,1.68f}){
-                    var origin=kind==ToolKind.Shovel?new Vector3(-3.25f,eyeHeight,1.18f):new Vector3(tool.transform.position.x,eyeHeight,5.82f);
-                    var to=collider.bounds.center-origin;
-                    Require(to.magnitude<.95f,"Tool outside simulated reach: "+kind+" "+eyeHeight);
+                    var origin=kind==ToolKind.Shovel?new Vector3(-2.55f,eyeHeight,1.42f):new Vector3(tool.transform.position.x,eyeHeight,5.90f);
+                    // The upper shaft is reachable without requiring the hand to reach the blade centre.
+                    var to=(kind==ToolKind.Shovel?collider.ClosestPoint(origin):collider.bounds.center)-origin;
+                    Require(to.magnitude<.75f,"Tool outside simulated reach: "+kind+" "+eyeHeight);
                     var hit=Aim(new Ray(origin,to.normalized));
                     Require(hit.HasValue && hit.Value.collider.GetComponentInParent<SiteObject>()==tool,"Tool obstructed from simulated reach: "+kind+" "+eyeHeight);
                 }
-                var handProbe=new GameObject("Test grab hand").transform;handProbe.position=collider.bounds.center;
-                bool previousHardware=hardwareXR;hardwareXR=true;TryNearGrab(handProbe,null,ref held);hardwareXR=previousHardware;
-                Require(held==tool,"Near hand could not grasp "+kind);Release(ref held);Destroy(handProbe.gameObject);Recall();Physics.SyncTransforms();
+                var handProbe=new GameObject("Test grab hand").transform;
+                handProbe.position=collider.bounds.center+Vector3.back*.70f;
+                Require(collider.Raycast(new Ray(handProbe.position,Vector3.forward),out var farHit,1f),"Tool ray fixture missed "+kind);
+                bool previousHardware=hardwareXR;hardwareXR=true;
+                TryNearGrab(handProbe,farHit,ref held);Require(!held,"Distant right hand grabbed a ray target "+kind);
+                TryNearGrab(handProbe,farHit,ref leftHeld);Require(!leftHeld,"Distant left hand grabbed a ray target "+kind);
+                handProbe.position=collider.bounds.center;
+                TryNearGrab(handProbe,null,ref held);Require(held==tool,"Near right hand could not grasp "+kind);Release(ref held);
+                TryNearGrab(handProbe,null,ref leftHeld);Require(leftHeld==tool,"Near left hand could not grasp "+kind);Release(ref leftHeld);
+                hardwareXR=false;handProbe.position=collider.bounds.center+Vector3.back*.70f;
+                TryNearGrab(handProbe,farHit,ref held);Require(held==tool,"Desktop ray grab no longer works "+kind);Release(ref held);
+                hardwareXR=previousHardware;Destroy(handProbe.gameObject);Recall();Physics.SyncTransforms();
             }
             Debug.Log("[Foundation] Standing and seated tool sightlines and simulated near-grabs passed.");
-            var rackSources=FindObjectsByType<RackPickup>(FindObjectsSortMode.None).Where(r=>r.Slot!=7).ToArray();
-            Require(rackSources.Length==7,"Expected six sized rack stocks and a brick stack");
-            foreach(var rack in rackSources){
-                var handRack=new GameObject("Test rack hand").transform;
-                handRack.position=rack.transform.position+(rack.Stock==StockKind.Brick?Vector3.right*.08f:Vector3.right*.155f);
-                bool prev=hardwareXR;hardwareXR=true;Physics.SyncTransforms();
-                var from=new Vector3(2.20f,1.28f,rack.transform.position.z);
-                var sight=Aim(new Ray(from,(rack.transform.position-from).normalized));
-                Require(sight.HasValue && sight.Value.collider.GetComponent<RackPickup>()==rack,"Rack pickup obstructed from aisle: "+rack.Stock);
-                int before=pieces.Count;Require(TryRackGrab(handRack,null,ref held) && held && held.Stock==rack.Stock && pieces.Count==before+1,"Direct rack grab failed: "+rack.Stock);
-                Release(ref held);ownSite=new WorldData();before=pieces.Count;
-                Require(TryRackGrab(handRack,null,ref held) && pieces.Count==before && !held,"Guest created stock without host authority");ownSite=null;
-                hardwareXR=prev;Destroy(handRack.gameObject);
+            Require(!FindObjectsByType<RackPickup>(FindObjectsSortMode.None).Any(),"Old shelf pickup remains");
+            CloseMenuUI();int beforePlacement=pieces.Count;
+            OpenSpawnPalette();Require(SpawnPaletteOpen,"Dedicated spawn palette did not open");
+            Press("MATERIAL 2");Require(spawnSelected && spawnGhost && pieces.Count==beforePlacement,"Selecting a material mutated the world");
+            CloseSpawnPalette();Require(!SpawnPaletteOpen && pieces.Count==beforePlacement,"Cancel created material");
+            ownSite=new WorldData();OpenSpawnPalette();Require(!SpawnPaletteOpen && pieces.Count==beforePlacement,"Guest opened unvalidated placement");ownSite=null;
+            OpenSpawnPalette();Press("MATERIAL 2");
+            var platform=GameObject.CreatePrimitive(PrimitiveType.Cube);platform.name="Placement fixture surface";platform.transform.localScale=new Vector3(.6f,.1f,.6f);
+            RaycastHit placementHit=default;bool foundPlacement=false;
+            foreach(float angle in new[]{0f,45f,-45f,90f,-90f,135f,-135f,180f}){
+                var direction=Quaternion.Euler(0,angle,0)*Facing(eyes.rotation);
+                platform.transform.position=eyes.position+direction*1.5f+Vector3.down*.75f;Physics.SyncTransforms();
+                if(Physics.Raycast(new Ray(platform.transform.position+Vector3.up*.5f,Vector3.down),out placementHit,1f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore) &&
+                   placementHit.collider.gameObject==platform && SpawnPlacement(placementHit,out _)){foundPlacement=true;break;}
             }
-            Require(pieces.Count==7 && TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count==7,"Direct rack stock failed save/reload");
+            Require(foundPlacement,"No clear fixture surface for spawn test");
+            UpdateSpawnGhost(placementHit);Require(spawnGhostValid && pieces.Count==beforePlacement,"Preview did not validate without spawning");
+            var expected=spawnGhostPosition;
+            var obstruction=GameObject.CreatePrimitive(PrimitiveType.Cube);obstruction.transform.position=expected;obstruction.transform.localScale=new Vector3(.12f,.12f,.12f);Physics.SyncTransforms();
+            UpdateSpawnGhost(placementHit);Require(!spawnGhostValid,"Occupied placement accepted");CommitSpawnGhost(placementHit);Require(pieces.Count==beforePlacement,"Occupied placement mutated the world");
+            obstruction.GetComponent<Collider>().enabled=false;Destroy(obstruction);Physics.SyncTransforms();
+            UpdateSpawnGhost(placementHit);Require(spawnGhostValid,"Cleared placement stayed invalid");CommitSpawnGhost(placementHit);
+            Require(!SpawnPaletteOpen && pieces.Count==beforePlacement+1 && Vector3.Distance(pieces.Last().transform.position,expected)<.001f,"Committed item differed from preview");
+            platform.GetComponent<Collider>().enabled=false;Destroy(platform);
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count==beforePlacement+1,"Placed material failed save/reload");
+            ResetWorkshop();Physics.SyncTransforms();
+            var marked=Spawn(StockKind.Timber,new Vector3(1,.10f,.20f),new Vector3(-5,1,-4),Quaternion.identity);
+            AddMark(marked,new Vector3(0,.0518f,0));
+            var nail=Spawn(StockKind.Nail,new Vector3(.014f,.065f,.014f),marked.transform.TransformPoint(new Vector3(0,.0843f,0)),Quaternion.identity);
+            string nailId=nail.Id,boardId=marked.Id;Take(nail,ref held);
+            nail.transform.position+=Vector3.right*.4f;Require(!TrySeatHeldNail(ref held) && held==nail,"Distant nail snapped to a mark");
+            nail.transform.position=marked.transform.TransformPoint(new Vector3(0,.0843f,0));
+            Require(TrySeatHeldNail(ref held) && !held && placedNails.ContainsKey(nailId),"Nail did not seat on marked timber");
+            var seated=placedNails[nailId];var hammerTool=tools.Single(t=>t.Tool==ToolKind.Hammer);hammerTool.gameObject.SetActive(true);Take(hammerTool,ref held);
+            var hammerBox=hammerTool.GetComponent<BoxCollider>();var hammerOffset=hammerBox.center+Vector3.up*(hammerBox.size.y*.43f);
+            void HammerHead(Vector3 point){hammerTool.transform.SetPositionAndRotation(point-hammerOffset,Quaternion.identity);}
+            void HammerStrike(){var axis=seated.Board.transform.TransformDirection(seated.LocalNormal).normalized;var head=seated.Nail.transform.position+axis*(seated.Nail.Extents.y*.5f);hammerHeadKnown=false;nextHammerStrike=0;HammerHead(head+axis*.09f);UpdatePhysicalNails(held,null);HammerHead(head+axis*.02f);UpdatePhysicalNails(held,null);}
+            var headPos=seated.Nail.transform.position+Vector3.up*(seated.Nail.Extents.y*.5f);HammerHead(headPos+Vector3.right);hammerHeadKnown=false;UpdatePhysicalNails(held,null);UpdatePhysicalNails(held,null);
+            Require(seated.Strikes==0 && joints.Count==0,"Missed or stationary hammer drove nail");
+            HammerStrike();Require(seated.Strikes==0 && joints.Count==0,"Unsupported board accepted a fastener");
+            var backing=Spawn(StockKind.Timber,new Vector3(1,.10f,.20f),new Vector3(-5,.90f,-4),Quaternion.identity);Physics.SyncTransforms();
+            ownSite=new WorldData();HammerStrike();ownSite=null;Require(seated.Strikes==0 && joints.Count==0,"Guest drove a host nail");
+            HammerStrike();Require(seated.Strikes==1 && joints.Count==0,"First strike created a phantom joint");
+            Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false),"Partial nail save/load failed");
+            Require(placedNails.TryGetValue(nailId,out seated) && seated.Board.Id==boardId && seated.Strikes==1,"Partial nail identity or depth was not restored");
+            hammerTool=tools.Single(t=>t.Tool==ToolKind.Hammer);Take(hammerTool,ref held);hammerBox=hammerTool.GetComponent<BoxCollider>();hammerOffset=hammerBox.center+Vector3.up*(hammerBox.size.y*.43f);
+            HammerStrike();Require(seated.Strikes==2 && joints.Count==0,"Second strike created a premature joint");
+            HammerStrike();Require(seated.Strikes==3 && joints.Count==1,"Physical hammer strikes failed to fasten touching boards");
+            Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && placedNails[nailId].Strikes==3 && joints.Count==1,"Completed nail did not survive save/load");
+            ResetWorkshop();Physics.SyncTransforms();
+            var spade=tools.Single(t=>t.Tool==ToolKind.Shovel);spade.gameObject.SetActive(true);Take(spade,ref held);
+            var spadeBox=spade.GetComponent<BoxCollider>();var spadeEdge=spadeBox.center-Vector3.up*(spadeBox.size.y*.48f);
+            var digPoint=new Vector3(-7,0,-4);
+            float originalSoil=SoilElevation(digPoint);
+            void TestSpade(float gap,Quaternion pose){
+                var surface=digPoint;surface.y=SoilElevation(digPoint);
+                spade.transform.SetPositionAndRotation(surface+Vector3.up*gap-pose*spadeEdge,pose);
+                UpdateShovelStroke(spade);
+            }
+            TestSpade(.01f,Quaternion.identity);TestSpade(.01f,Quaternion.identity);
+            Require(digs.Count==0,"Stationary shovel dug soil");
+            TestSpade(.30f,Quaternion.identity);TestSpade(.18f,Quaternion.identity);TestSpade(.015f,Quaternion.identity);
+            Require(digs.Count==1 && SoilElevation(digPoint)<originalSoil,"A planted shovel stroke did not lower soil");
+            TestSpade(.015f,Quaternion.identity);Require(digs.Count==1,"Held blade repeatedly dug without being lifted");
+            Release(ref held);
+            float recordedSoil=SoilElevation(digPoint);
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && digs.Count==1 &&
+                   Mathf.Abs(SoilElevation(digPoint)-recordedSoil)<.002f,"Physical shovel cut did not replay from the save");
+            ResetWorkshop();Physics.SyncTransforms();
+            var screwBoard=Spawn(StockKind.Timber,new Vector3(1,.055f,.20f),new Vector3(-5,1,-4),Quaternion.identity);
+            var physicalPencil=tools.Single(t=>t.Tool==ToolKind.Pencil);
+            Require(physicalPencil.HasPencilTip,"The imported pencil did not resolve a tapered mesh tip");
+            var pencilRotation=Quaternion.FromToRotation(physicalPencil.PencilAxis,Vector3.down);
+            var touchPoint=screwBoard.transform.TransformPoint(new Vector3(-.22f,.0275f,0));
+            void PosePencil(float gap)=>physicalPencil.transform.SetPositionAndRotation(touchPoint+Vector3.up*gap-pencilRotation*physicalPencil.PencilTip,pencilRotation);
+            physicalPencil.gameObject.SetActive(true);Take(physicalPencil,ref held);Physics.SyncTransforms();
+            PosePencil(.08f);Require(!UpdatePhysicalPencil(held) && screwBoard.Marks.Count==0,"Distant pencil marked timber");
+            PosePencil(.003f);Require(UpdatePhysicalPencil(held) && screwBoard.Marks.Count==1,"Pencil mesh tip contact did not mark timber");
+            Release(ref held);ResetPencilStroke();
+            var center=new Vector3(0,.0293f,0);
+            var circle=Enumerable.Range(0,21).Select(i=>center+new Vector3(Mathf.Cos(i*Mathf.PI/10f)*.027f,0,Mathf.Sin(i*Mathf.PI/10f)*.027f)).ToArray();
+            Require(!TryPencilCircle(circle.Take(15).ToArray(),Vector3.up,out _),"An open pencil arc created a snap target");
+            Require(!TryPencilCircle(circle,Vector3.right,out _),"An off-face loop created a snap target");
+            foreach(var p in circle){AddMark(screwBoard,p);TrackPencilStroke(screwBoard,p);}
+            Require(screwBoard.FastenerTargets.Count==1 && Vector3.Distance(screwBoard.FastenerTargets[0],center)<.004f,"Closed circle did not resolve to one centre");
+            materialKind=7;materialVariant=0;
+            Require(SpawnSelection(out var screwKind,out var screwSize) && screwKind==StockKind.Screw,"Loose screw is missing from the palette");
+            var screw=Spawn(screwKind,screwSize,screwBoard.transform.TransformPoint(center+Vector3.up*screwSize.y*.5f),Quaternion.identity);
+            var screwId=screw.Id;Take(screw,ref held);
+            Require(TrySeatHeldNail(ref held) && placedNails.TryGetValue(screwId,out _) &&
+                    Vector3.Distance(placedNails[screwId].LocalPoint,center)<.004f,"Screw did not seat at the pencil circle centre");
+            var seatedScrew=placedNails[screwId];
+            var driver=tools.Single(t=>t.Tool==ToolKind.Drill);driver.gameObject.SetActive(true);Take(driver,ref held);
+            var driverBox=driver.GetComponent<BoxCollider>();var driverOffset=driverBox.center+Vector3.forward*driverBox.size.z*.5f;
+            void LineUpDriver(bool facing=true){
+                var angle=Quaternion.LookRotation(facing?Vector3.down:Vector3.forward,facing?Vector3.forward:Vector3.up);
+                driver.transform.SetPositionAndRotation(seatedScrew.Nail.transform.position+Vector3.up*(screwSize.y*.5f+.003f)-angle*driverOffset,angle);
+            }
+            LineUpDriver();UpdatePhysicalScrews(driver,true,.05f);
+            Require(seatedScrew.DriveProgress==0,"Screw drove without backing");
+            Spawn(StockKind.Timber,new Vector3(1,.055f,.20f),new Vector3(-5,.945f,-4),Quaternion.identity);Physics.SyncTransforms();
+            LineUpDriver(false);UpdatePhysicalScrews(driver,true,.05f);
+            LineUpDriver();UpdatePhysicalScrews(driver,false,.05f);
+            Require(seatedScrew.DriveProgress==0,"Misaligned or unpowered driver turned screw");
+            UpdatePhysicalScrews(driver,true,.05f);
+            Require(seatedScrew.DriveProgress>0 && joints.Count==0,"Initial contact did not drive only part of the screw");
+            float savedDrive=seatedScrew.DriveProgress;Release(ref held);
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false),"Partial screw failed save and load");
+            seatedScrew=placedNails[screwId];
+            Require(Mathf.Abs(savedDrive-seatedScrew.DriveProgress)<.001f && joints.Count==0,"Partial screw depth was not restored");
+            var manual=tools.Single(t=>t.Tool==ToolKind.Screwdriver);
+            Require(manual.HasScrewdriverTip && !manual.gameObject.activeSelf,"Manual screwdriver did not fit as a dormant palette tool");
+            manual.gameObject.SetActive(true);Take(manual,ref held);
+            var initialManualRotation=Quaternion.FromToRotation(manual.ScrewdriverAxis,Vector3.down);
+            void PositionManual(float spin,float lift=0){
+                var rotation=Quaternion.AngleAxis(spin,Vector3.down)*initialManualRotation;
+                var head=seatedScrew.Nail.transform.position+Vector3.up*(screwSize.y*.5f+.003f+lift);
+                manual.transform.SetPositionAndRotation(head-rotation*manual.ScrewdriverTip,rotation);
+            }
+            Physics.SyncTransforms();
+            PositionManual(0,.10f);UpdateManualScrewdriver(manual);PositionManual(-20,.10f);UpdateManualScrewdriver(manual);
+            Require(Mathf.Abs(seatedScrew.DriveProgress-savedDrive)<.001f,"Distant manual screwdriver advanced the screw");
+            PositionManual(0);UpdateManualScrewdriver(manual);UpdateManualScrewdriver(manual);
+            Require(Mathf.Abs(seatedScrew.DriveProgress-savedDrive)<.001f,"Stationary manual screwdriver advanced the screw");
+            PositionManual(-20);UpdateManualScrewdriver(manual);
+            Require(seatedScrew.DriveProgress>savedDrive && joints.Count==0,"A real clockwise turn did not drive the screw incrementally");
+            PositionManual(-10);UpdateManualScrewdriver(manual);
+            Require(seatedScrew.DriveProgress>savedDrive && seatedScrew.DriveProgress<savedDrive+.020f,
+                "A small reverse turn did not retract the screw slightly");
+            Release(ref held);ResetManualScrewdriver();
+            driver=tools.Single(t=>t.Tool==ToolKind.Drill);Take(driver,ref held);driverBox=driver.GetComponent<BoxCollider>();
+            driverOffset=driverBox.center+Vector3.forward*driverBox.size.z*.5f;
+            Physics.SyncTransforms();
+            for(int i=0;i<24;i++){LineUpDriver();UpdatePhysicalScrews(driver,true,.05f);}
+            Require(joints.Count==1 && seatedScrew.DriveProgress==1,"Aligned drill failed to complete the screw joint");
+            Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && placedNails[screwId].DriveProgress==1 && joints.Count==1,"Completed screw failed save and load");
+            ResetWorkshop();Physics.SyncTransforms();
+            var nailerBoard=Spawn(StockKind.Timber,new Vector3(1,.055f,.20f),new Vector3(-5,1,-4),Quaternion.identity);
+            var nailerPoint=new Vector3(.05f,.0293f,0);AddMark(nailerBoard,nailerPoint);
+            var nailer=tools.Single(t=>t.Tool==ToolKind.NailGun);
+            Require(nailer.PaletteManaged && !nailer.gameObject.activeSelf,"Nailer is not a dormant palette tool");
+            nailer.gameObject.SetActive(true);Take(nailer,ref held);
+            var nailerBox=nailer.GetComponent<BoxCollider>();
+            var nailerNose=nailerBox.center+new Vector3(0,nailerBox.size.y*.40f,nailerBox.size.z*.5f);
+            var nailerRotation=Quaternion.LookRotation(Vector3.down,Vector3.forward);
+            var realMark=nailerBoard.transform.TransformPoint(nailerPoint);
+            nailer.transform.SetPositionAndRotation(realMark+Vector3.up*.011f-nailerRotation*nailerNose,nailerRotation);
+            Require(!TryApplyNailer(nailer),"Unsupported nailer contact produced a joint");
+            Spawn(StockKind.Timber,new Vector3(1,.055f,.20f),new Vector3(-5,.945f,-4),Quaternion.identity);Physics.SyncTransforms();
+            nailer.transform.position+=Vector3.right*.15f;
+            Require(!TryApplyNailer(nailer),"Distant nailer contact produced a fastener");
+            nailer.transform.position-=Vector3.right*.15f;
+            Require(TryApplyNailer(nailer) && placedNails.Count==1 && joints.Count==1,"Marked supported contact did not place a nail");
+            Require(!TryApplyNailer(nailer) && placedNails.Count==1 && joints.Count==1,"Repeated contact duplicated an existing fastener");
+            Release(ref held);ResetWorkshop();Physics.SyncTransforms();
+            var torch=tools.Single(t=>t.Tool==ToolKind.Welder);
+            Require(!torch.gameObject.activeSelf && torch.PaletteManaged && torch.WorkingTip,"Welding torch import or contact marker missing");
+            torch.gameObject.SetActive(true);Take(torch,ref held);
+            var seam=new Vector3(-6,1,-4);
+            var leftSteel=Spawn(StockKind.Steel,new Vector3(.50f,.06f,.06f),seam+Vector3.left*.25f,Quaternion.identity);
+            materialKind=10;materialVariant=0;
+            Require(SpawnSelection(out var panelStock,out var panelSize) && panelStock==StockKind.SheetSteel && panelSize.y<.01f,
+                "Sheet metal was missing or used bar geometry");
+            var rightSteel=Spawn(panelStock,panelSize,seam+Vector3.right*(panelSize.x*.5f)+Vector3.up*(.03f-panelSize.y*.5f),Quaternion.identity);
+            void WeldTip(Vector3 point)=>torch.transform.position+=point-torch.WorkingTip.position;
+            WeldTip(seam+Vector3.up*.50f);Physics.SyncTransforms();
+            for(int w=0;w<17;w++)UpdatePhysicalWeld(torch,true,.05f);
+            Require(joints.Count==0,"Remote torch joined steel");
+            WeldTip(seam+Vector3.up*.035f);Physics.SyncTransforms();
+            for(int w=0;w<9;w++)UpdatePhysicalWeld(torch,true,.05f);
+            Require(joints.Count==0,"Short contact joined steel prematurely");
+            UpdatePhysicalWeld(torch,false,.05f);
+            for(int w=0;w<8;w++)UpdatePhysicalWeld(torch,true,.05f);
+            Require(joints.Count==0,"A break in power did not reset contact");
+            for(int w=0;w<10;w++)UpdatePhysicalWeld(torch,true,.05f);
+            Require(joints.Count==1 && joints.Any(j=>(j.A==leftSteel.Id && j.B==rightSteel.Id) || (j.A==rightSteel.Id && j.B==leftSteel.Id)),"Valid seam contact did not join both steel pieces");
+            Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && joints.Count==1 &&
+                pieces.Any(p=>p.Stock==StockKind.SheetSteel && Vector3.Distance(p.Extents,panelSize)<.001f),
+                "Sheet dimensions or joined seam did not survive save/reload");
+            ResetWorkshop();Physics.SyncTransforms();
+            var lineA=new Vector3(-7,0,-7);lineA.y=SoilElevation(lineA)+StakeSize.y*.5f-.033f;
+            var lineB=lineA+Vector3.right*1.20f;lineB.y=SoilElevation(lineB)+StakeSize.y*.5f-.033f;
+            var stakeA=Spawn(StockKind.SurveyStake,StakeSize,lineA,Quaternion.identity);
+            var stakeB=Spawn(StockKind.SurveyStake,StakeSize,lineB,Quaternion.identity);
+            var stakeAId=stakeA.Id;var stakeBId=stakeB.Id;
+            Require(stakeA.Body.isKinematic && !CanGrab(stakeA),"Set stake could be picked up as loose stock");
+            Require(!ToggleSurveyLine(stakeA,stakeA),"Survey line tied to its own stake");
+            ownSite=new WorldData();Require(!ToggleSurveyLine(stakeA,stakeB),"Guest created a survey line");ownSite=null;
+            Require(ToggleSurveyLine(stakeA,stakeB) && surveyLines.Count==1 && surveyLineViews.Count==1,"Valid survey line was not tied");
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && surveyLines.Count==1 &&
+                SurveyPairKey(surveyLines[0].A,surveyLines[0].B)==SurveyPairKey(stakeAId,stakeBId),"Survey endpoints did not survive save/reload");
+            stakeA=pieces.Single(p=>p.Id==stakeAId);stakeB=pieces.Single(p=>p.Id==stakeBId);
+            Require(ToggleSurveyLine(stakeB,stakeA) && surveyLines.Count==0 && surveyLineViews.Count==0,"Reverse tie did not release existing string");
             ResetWorkshop();Physics.SyncTransforms();
             var board=Spawn(StockKind.Timber,new Vector3(1,.10f,.20f),new Vector3(-5,1,-4),Quaternion.identity);
             Physics.SyncTransforms();peerHead=board.transform.position+Vector3.up;
@@ -130,7 +332,7 @@ namespace Freezer.Foundation
             Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count==2 && pieces.All(x=>x.WasCut),"Physical cut failed save/reload");
             ResetWorkshop();Physics.SyncTransforms();
             Require(!FindObjectsByType<SiteAction>(FindObjectsSortMode.None).Any(x=>x.Caption=="Cut at fence" || x.Caption=="Order timber" || x.Caption=="Order steel" || x.Caption=="Get brick" || x.Caption=="Return tools"),"Old action button remains");
-            Debug.Log("[Foundation] Direct rack pickup, guest denial, saw contact strokes and save/reload passed.");
+            Debug.Log("[Foundation] Material preview, placement, guest denial, saw contact strokes and save/reload passed.");
             TeleportTo(new Vector3(-3.3f,.08f,1.1f));Physics.SyncTransforms();
             var hand=new GameObject("Test shutter hand").transform;
             hand.position=shutterPull.position+Vector3.right*.4f;
@@ -139,6 +341,11 @@ namespace Freezer.Foundation
             hand.position+=Vector3.down*.08f;UpdateShutterGrip(hand);Require(Mathf.Abs(shutterTravel-.1f)<.01f,"Shutter did not track small hand movement");
             hand.position+=Vector3.down*.32f;UpdateShutterGrip(hand);Require(Mathf.Abs(shutterTravel-.5f)<.01f,"Shutter did not follow hand to half height");
             Require(Mathf.Abs(shutterStrap.position.y-shutterStrap.localScale.y*.5f-shutterPull.position.y)<.001f,"Shutter strap detached from handle");EndShutterGrip(false);
+            Require(portalDaylight && portalDaylight.enabled && Mathf.Abs(portalDaylight.intensity-PortalIntensity(.5f))<.02f,"Daylight did not follow partial shutter");
+            SetGaragePracticalLights(false);
+            Require(!lamps.Any(l=>l && l.enabled) && lampLens.GetColor("_EmissionColor")==Color.black && portalDaylight.enabled,"Wall switch incorrectly affected daylight");
+            SetGaragePracticalLights(true);
+            Require(lamps.Count==2 && lamps.All(l=>l && l.enabled),"Both strip lights did not switch back on");
             Require(TrySaveWorkshop(),"Could not save shutter");SetShutterTravel(0);
             Require(ReadWorkshop(workshopSlot,false) && Mathf.Abs(shutterTravel-.5f)<.01f,"Partial shutter state did not reload");
             hand.position=shutterPull.position;Require(TryShutterGrip(true,hand),"Left hand could not grasp pull");
@@ -164,6 +371,12 @@ namespace Freezer.Foundation
             Require(!atTitle && !orderAccepted && !showOrderInField && workshopSlot==1,"Legacy world failed to open as free play");
             Require(!FindObjectsByType<SiteAction>(FindObjectsSortMode.None).Any(x=>x.Caption=="Work orders"),"Physical work order control remains");
             Debug.Log("[Foundation] Title new world, overwrite guard, pause/save/return, current and legacy load passed.");
+            ToggleMenuUI();Press("MAIN MENU");
+            File.WriteAllText(recovery,"corrupt save");Press("LOAD WORLD");Press("SLOT 3");
+            Require(atTitle && File.ReadAllText(recovery)=="corrupt save","Corrupt primary did not remain untouched");
+            Press("BACKUP 3");Require(!atTitle && workshopSlot==2 && restoredBackup,"Title backup recovery failed");
+            Require(TrySaveWorkshop() && File.ReadAllText(recovery+".bak")==oldJson,"Saving recovered world changed backup");
+            Debug.Log("[Foundation] Backup-only slot guard, corrupt primary recovery and backup preservation passed.");
         }
 
         void Press(string name)

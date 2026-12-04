@@ -1,0 +1,5 @@
+Portable Welding Cart by Georgii Gorbunov, Poly Haven.
+https://polyhaven.com/a/portable_welding_cart
+CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+Changes: cart mesh simplified for VR; the handheld torch islands reoriented and exported separately, with a working-tip marker. Original diffuse and normal atlas resized, and the metallic/roughness channels packed for Unity.
+Original 1k FBX SHA-256: 1f8a566e7c74292f365c858c0ebc950afdb870cdce6e13031ac8b97a56714465

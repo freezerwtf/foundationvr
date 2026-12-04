@@ -1,0 +1,4 @@
+Decorator paint brushes 25, 50 and 75 mm by Innerscene.
+https://www.innerscene.com/tools/library/3d-parts/decorator-paint-brushes-25-50-and-75-mm-287f6cae
+CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+Adapted: the 50 mm brush was isolated from the original GLB; axes, pivot and a contact marker were set for Foundation. 436 source triangles. Retains the three original material groups; Unity may apply equivalent workshop material settings.

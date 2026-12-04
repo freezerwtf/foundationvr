@@ -9,96 +9,65 @@ namespace Freezer.Foundation
 {
     public sealed partial class FoundationWorld
     {
+        // The existing rackhost/rackguest harness names are retained for launch compatibility.
         bool rackSmokeGrip;
         IEnumerator RackHostSmoke()
         {
             EnterTestWorld();OpenOnlineTest();Press("HOST ONLINE");
-            yield return Await(()=>crewCode.Length==20,"rack invite");
+            yield return Await(()=>crewCode.Length==20,"materials invite");
             File.WriteAllText(Path.Combine(crewTestRoom,"invite"),crewCode);
-            yield return Await(()=>authenticated && hasPose,"rack Viewer joined");
-            yield return Await(()=>TestSignalled("viewer-rack-denied"),"Viewer rack denied");
-            Require(pieces.Count==0 && !peerRackItem,"Viewer created stock");
-            int rejectedBefore=CrewRejected;
-            ReceiveRackCommand(new Packet{kind="edit",tool="rackGrab",code=Guid.NewGuid().ToString("N"),badge=2,point=peerHead,epoch=crewEpoch,revision=crewRevision});
-            Require(CrewRejected>rejectedBefore && pieces.Count==0,"Host accepted Viewer rack command");
-            Press("CHANGE ROLE");yield return Await(()=>crewEditor,"rack Editor grant");
-            yield return Await(()=>peerRackItem && pieces.Count==1,"Editor rack item");
-            string first=peerRackItem.Id;Vector3 initialRackPosition=peerRackItem.transform.position;File.WriteAllText(Path.Combine(crewTestRoom,"first-id"),first);
-            yield return Await(()=>TestSignalled("first-held"),"guest holding canonical item");
-            Require(pieces.Count==1 && peerRackItem && peerRackItem.Id==first,"Duplicate request created another item");
-            int staleBefore=CrewRejected;
-            ReceiveRackCommand(new Packet{kind="edit",tool="rackDrop",code=peerRackRequest,epoch=crewEpoch-1});
-            Require(CrewRejected>staleBefore && peerRackItem && peerRackItem.Id==first,"Stale role command revoked the current lease");
-            yield return Await(()=>peerRackItem && Vector3.Distance(initialRackPosition,peerRackItem.transform.position)>.02f,"host accepted physical carry motion");
-            TestSignal("host-moved");
-            yield return Await(()=>TestSignalled("first-release") && !peerRackItem,"Editor release");
-            yield return new WaitForSecondsRealtime(.7f);
-            Require(pieces.Count==1 && TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Single().Id==first,"Released item lost on host reload");
-            File.WriteAllText(Path.Combine(crewTestRoom,"saved-position"),JsonUtility.ToJson(pieces.Single().transform.position));
-            TestSignal("host-saved");yield return Await(()=>TestSignalled("guest-agrees"),"guest agrees after reload");
-            yield return Await(()=>peerRackItem && pieces.Count==2 && TestSignalled("second-held"),"second Editor pickup");
-            Require(peerRackItem.Stock==StockKind.Steel && Mathf.Abs(peerRackItem.Extents.x-1.60f)<.001f,"Steel rack granted wrong stock");
-            Press("CHANGE ROLE");yield return Await(()=>!crewEditor && !peerRackItem,"demotion drops item");
-            TestSignal("host-demoted");yield return Await(()=>TestSignalled("guest-demoted"),"guest released on demotion");
-            Press("CHANGE ROLE");yield return Await(()=>crewEditor,"Editor regrant");
-            yield return Await(()=>peerRackItem && pieces.Count==3,"third Editor pickup");
-            Require(peerRackItem.Stock==StockKind.Brick,"Brick stack granted wrong stock");
-            yield return Await(()=>!authenticated && !peerRackItem,"disconnect drops item");
-            Require(pieces.Count==3 && TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count==3,"Disconnect lost carried stock");
-            TestSignal("host-disconnect-saved");
-            yield return Await(()=>authenticated && TestSignalled("guest-rejoined"),"guest rejoined saved world");
-            Debug.Log("[Foundation] Rack host verified Viewer denial, duplicate request, release, reload, demotion and disconnect.");
+            yield return Await(()=>authenticated && hasPose,"materials Viewer joined");
+            yield return Await(()=>TestSignalled("viewer-material-denied"),"Viewer denial");
+            Require(pieces.Count==0,"Viewer created materials");
+            int rejected=CrewRejected;nextEdit=0;
+            FromGuest(new Packet{kind="edit",tool="materialOrder",code=Guid.NewGuid().ToString("N"),badge=0,version=2,quantity=4,epoch=crewEpoch,revision=crewRevision});
+            Require(CrewRejected>rejected && pieces.Count==0,"Host accepted Viewer order");
+            Press("CHANGE ROLE");yield return Await(()=>crewEditor,"Editor grant");
+            rejected=CrewRejected;nextEdit=0;
+            FromGuest(new Packet{kind="edit",tool="materialPlace",code=Guid.NewGuid().ToString("N"),badge=0,version=2,quantity=1,epoch=crewEpoch,revision=crewRevision});
+            Require(CrewRejected>rejected && pieces.Count==0,"Host accepted unvalidated Editor placement");
+            var platform=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            platform.transform.position=new Vector3(-6,.68f,-5);
+            platform.transform.localScale=new Vector3(1,.10f,1);
+            var originalHead=peerHead;var originalHand=peerRackRight;
+            var originalTracked=peerRackRightTracked;var originalTime=peerRackPoseTime;
+            var hit=platform.transform.position+Vector3.up*.05f;
+            peerHead=hit+new Vector3(0,1.42f,0);peerRackRight=hit+new Vector3(0,.95f,.30f);
+            peerRackRightTracked=true;peerRackPoseTime=CrewTime;Physics.SyncTransforms();
+            var edit=new Packet{kind="edit",tool="materialPlace",version=3,stock=0,variant=2,epoch=crewEpoch,revision=crewRevision,point=hit};
+            var obstruction=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            obstruction.transform.position=hit+Vector3.up*.036f+Vector3.right*.50f;
+            obstruction.transform.localScale=new Vector3(.15f,.062f,.12f);Physics.SyncTransforms();
+            Require(!ApplyGuestMaterialPlacement(edit) && pieces.Count==0,"Overlapping timber placement accepted");
+            obstruction.GetComponent<Collider>().enabled=false;Destroy(obstruction);
+            Require(ApplyGuestMaterialPlacement(edit) && pieces.Count==1 && Mathf.Abs(pieces[0].Extents.x-1.6f)<.001f &&
+                Vector3.Distance(pieces[0].transform.position,hit+Vector3.up*.0395f)<.01f,"Valid Editor wrist placement, size or pose failed");
+            Require(!ApplyGuestMaterialPlacement(edit) && pieces.Count==1,"A stale placement duplicated timber");
+            peerHead=originalHead;peerRackRight=originalHand;peerRackRightTracked=originalTracked;peerRackPoseTime=originalTime;
+            platform.GetComponent<Collider>().enabled=false;Destroy(platform);
+            TestSignal("material-host-editor-placed");yield return Await(()=>TestSignalled("material-guest-editor-saw-stock"),"Editor received host stock");
+            Press("CHANGE ROLE");yield return Await(()=>!crewEditor,"Editor demoted");
+            rejected=CrewRejected;nextEdit=0;
+            FromGuest(new Packet{kind="edit",tool="materialPlace",code=Guid.NewGuid().ToString("N"),badge=1,version=0,quantity=1,epoch=crewEpoch,revision=crewRevision});
+            Require(CrewRejected>rejected && pieces.Count==1,"Demoted Editor created stock");
+            TestSignal("material-host-demoted");yield return Await(()=>TestSignalled("material-guest-demoted"),"Guest demotion check");
+            Debug.Log("[Foundation] Host accepted one valid Editor placement and rejected stale or out-of-role placement.");
         }
         IEnumerator RackGuestSmoke()
         {
-            yield return Await(()=>File.Exists(Path.Combine(crewTestRoom,"invite")),"rack invite file");
+            yield return Await(()=>File.Exists(Path.Combine(crewTestRoom,"invite")),"materials invite file");
             Press("ONLINE");foreach(char c in File.ReadAllText(Path.Combine(crewTestRoom,"invite")))Press(c.ToString());Press("JOIN ONLINE");
-            yield return Await(()=>authenticated && !relayAwaitingSite,"rack Viewer site");
-            var source=FindObjectsByType<RackPickup>(FindObjectsSortMode.None).Single(r=>r.Slot==2);
-            eyes.localPosition=Vector3.up*1.45f;yaw=90f;pitch=0;eyes.localRotation=Quaternion.Euler(0,90,0);TeleportTo(new Vector3(2.65f,.08f,source.transform.position.z));
-            yield return new WaitForSecondsRealtime(.6f);
-            yield return Await(()=>WireIdle,"Viewer rack probe");
-            Send(new Packet{kind="edit",tool="rackGrab",code=Guid.NewGuid().ToString("N"),badge=2,point=rightAnchor.position,epoch=crewEpoch,revision=replicaRevision});
-            yield return Await(()=>relayError=="Viewer access","relay Viewer rack denial");relayError="";TestSignal("viewer-rack-denied");
-            yield return Await(()=>crewEditor && crewEpoch>1,"rack Editor role");yield return new WaitForSecondsRealtime(.4f);
-            var simulatedHand=new GameObject("Simulated rack hand").transform;simulatedHand.position=source.transform.position+Vector3.left*.12f;
-            void Pickup(){
-                handCaptureInput=()=>{
-                    handCaptureInput=null;
-                    Send(new Packet{kind="pose",head=eyes.position,rotation=eyes.rotation,right=true,rh=simulatedHand.position});
-                    rackSmokeGrip=true;bool previous=hardwareXR;hardwareXR=true;TryRackGrab(simulatedHand,null,ref held);hardwareXR=previous;
-                };
-            }
-            Pickup();yield return null;string request=guestRackRequest;
-            Require(!string.IsNullOrEmpty(request),"Editor pickup request not queued");
-            Send(new Packet{kind="edit",tool="rackGrab",code=request,badge=2,point=simulatedHand.position,epoch=crewEpoch,revision=replicaRevision});
-            yield return Await(()=>held && held.Id==guestRackItem && !string.IsNullOrEmpty(guestRackItem),"canonical rack grant and grab");
-            yield return Await(()=>File.Exists(Path.Combine(crewTestRoom,"first-id")),"host canonical id");
-            Require(held.Id==File.ReadAllText(Path.Combine(crewTestRoom,"first-id")),"Host and guest disagree on item id");TestSignal("first-held");
-            yield return Await(()=>TestSignalled("host-moved"),"host confirmed carry movement");
-            var first=held;EndGuestRack(false);Release(ref held);first.Body.isKinematic=true;rackSmokeGrip=false;TestSignal("first-release");
-            yield return Await(()=>TestSignalled("host-saved"),"host saved signal");
-            var savedPosition=JsonUtility.FromJson<Vector3>(File.ReadAllText(Path.Combine(crewTestRoom,"saved-position")));
-            yield return Await(()=>replica.ContainsKey(first.Id) && Vector3.Distance(replica[first.Id].transform.position,savedPosition)<.20f,"saved host item position received");
-            Require(replica.Count==1 && replica[first.Id].Stock==StockKind.Timber,"Guest disagrees after save/reload");TestSignal("guest-agrees");
-            source=FindObjectsByType<RackPickup>(FindObjectsSortMode.None).Single(r=>r.Slot==5);
-            TeleportTo(new Vector3(2.65f,.08f,source.transform.position.z));simulatedHand.position=source.transform.position+Vector3.left*.12f;
-            yield return new WaitForSecondsRealtime(.5f);Pickup();yield return null;
-            yield return Await(()=>held && held.Id==guestRackItem && !string.IsNullOrEmpty(guestRackItem),"second pickup");
-            Require(held.Stock==StockKind.Steel && Mathf.Abs(held.Extents.x-1.60f)<.001f,"Guest received wrong steel stock");TestSignal("second-held");
-            yield return Await(()=>TestSignalled("host-demoted") && !crewEditor,"rack demotion received");
-            Require(!held && string.IsNullOrEmpty(guestRackRequest),"Demotion left item held");rackSmokeGrip=false;TestSignal("guest-demoted");
-            yield return Await(()=>crewEditor,"rack Editor restored");
-            source=FindObjectsByType<RackPickup>(FindObjectsSortMode.None).Single(r=>r.Slot==6);
-            TeleportTo(new Vector3(2.20f,.08f,source.transform.position.z));simulatedHand.position=source.transform.position+Vector3.left*.12f;
-            yield return new WaitForSecondsRealtime(.5f);Pickup();yield return null;
-            yield return Await(()=>held && held.Id==guestRackItem && !string.IsNullOrEmpty(guestRackItem),"third pickup");
-            Require(held.Stock==StockKind.Brick,"Guest received wrong brick stock");
-            relay.InterruptForTest();yield return Await(()=>!CrewGuest,"rack disconnect");rackSmokeGrip=false;
-            yield return Await(()=>TestSignalled("host-disconnect-saved"),"host saved disconnected item");
-            yield return new WaitForSecondsRealtime(.5f);OpenOnlineTest();Press("RECONNECT");
-            yield return Await(()=>authenticated && !relayAwaitingSite && replica.Count==3,"rejoin after disconnect");TestSignal("guest-rejoined");
-            Debug.Log("[Foundation] Rack guest verified Viewer denial, pickup, release, reload, demotion, disconnect and rejoin.");
+            yield return Await(()=>authenticated && !relayAwaitingSite,"materials Viewer site");
+            CloseMenuUI();OpenSpawnPalette();Require(!SpawnPaletteOpen,"Viewer opened placement");TestSignal("viewer-material-denied");
+            yield return Await(()=>crewEditor && crewEpoch>1,"materials Editor role");
+            CloseMenuUI();OpenSpawnPalette();Require(SpawnPaletteOpen,"Editor could not open the wrist palette");
+            Press("MATERIAL 0");Press("LENGTH 2");
+            Require(spawnSelected && spawnGhostStock==StockKind.Timber && spawnGhostSize.x>1.5f,"Editor could not choose a timber length");
+            yield return Await(()=>TestSignalled("material-host-editor-placed") && pieces.Count==1,"Host stock replicated to Editor");
+            TestSignal("material-guest-editor-saw-stock");
+            yield return Await(()=>TestSignalled("material-host-demoted") && !crewEditor,"materials demotion");
+            OpenSpawnPalette();Require(!SpawnPaletteOpen,"Demoted guest opened placement");TestSignal("material-guest-demoted");
+            Debug.Log("[Foundation] Guest saw host-validated stock, and Viewer and demoted controls stayed closed.");
         }
     }
 }

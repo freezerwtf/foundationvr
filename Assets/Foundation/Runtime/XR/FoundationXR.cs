@@ -438,7 +438,9 @@ namespace Freezer.Foundation
                     float d=(c.ClosestPoint(anchor.position)-anchor.position).sqrMagnitude;
                     if(d<closest){result=o;closest=d;}
                 }
-                if(result){Take(result,ref slot);return;}
+                // XR grip is a physical hand grab; a distant pointer must not pull a tool through the room.
+                if(result)Take(result,ref slot);
+                return;
             }
             TryGrab(target,ref slot);
         }

@@ -152,6 +152,15 @@ namespace Freezer.Foundation
                 }
                 UiButton(menuPage,"LEAVE SESSION",27,333,250,50,()=>{relayToken="";CloseCrew(true);},display:"Leave session");return;
             }
+            // Do not offer a working-looking online flow when no supported service exists.
+            // The test-only loopback endpoint remains available to the existing fixtures.
+            if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var endpoint) ||
+                !(endpoint.Scheme=="wss" || (endpoint.Scheme=="ws" && endpoint.IsLoopback)))
+            {
+                Label(menuPage,"Unavailable","Online multiplayer is unavailable in this build.",27,105,740,54,24,UiCream);
+                Label(menuPage,"Offline help","You can continue playing your worlds offline.",27,173,740,46,19,UiMute);
+                return;
+            }
             Label(menuPage,"Invite",typedCode.Length==0?"Enter the host's join code":typedCode,27,84,740,42,23,UiCream);
             const string digits="0123456789ABCDEF";
             for(int i=0;i<digits.Length;i++){

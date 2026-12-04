@@ -229,7 +229,9 @@ namespace Freezer.Foundation
             ClearUiPage();
             docketStatus=null;
             menuBottom.gameObject.SetActive(false);
-            if(menuTab==20){DrawTitleSlots();return;}
+            if(menuTab==20){DrawTitleSlots();return;}
+
+            if(menuTab==21){DrawMaterials();return;}
             if(menuTab==0){if(atTitle)DrawTitle();else DrawPause();return;}
             Fill(menuPage,"Panel back",0,0,800,438,UiInk);
             if(menuTab==9){DrawCredits();return;}
@@ -356,8 +358,9 @@ namespace Freezer.Foundation
             DispatchHeader("Credits","Foundation "+Application.version,3);
             Label(menuPage,"Credit source","Workshop models and materials - Poly Haven (CC0 1.0)",26,151,746,36,24,UiCream,FontStyle.Bold);
             Label(menuPage,"Credit makers","Jule Bielitz, Harsh Vardhan Singh, James Ray Cock, Kirill Sannikov, Ulan Cabanilla, PierreB3D, Rob Tuytel, Jenelle van Heerden, Charlotte Baglioni, BKS and Dylan Detwiller.",26,195,746,86,20,UiMute);
-            Label(menuPage,"Hand art","Bare hands - Miodrag Sejic / Godot XR Tools (CC0)",26,285,746,32,19,UiCream);
-            Label(menuPage,"Type license","Crimson Text and Barlow - SIL Open Font License",26,323,746,34,19,UiMute);
+            Label(menuPage,"Hand art","Hands - Miodrag Sejic; bucket - Marcel Plagmann; can - Charles Nderitu (CC0)",26,285,746,32,19,UiCream);
+            Label(menuPage,"Nailer license","Nailer: HippoDevelopment / OpenGameArt (CC BY 3.0), reoriented",26,320,746,25,18,UiCream);
+            Label(menuPage,"Type license","Crimson Text and Barlow - SIL Open Font License",26,346,746,24,17,UiMute);
             UiButton(menuPage,"MIXER CREDIT",27,376,292,44,()=>{menuTab=10;DrawMenuPage();},false,true);
         }
 
