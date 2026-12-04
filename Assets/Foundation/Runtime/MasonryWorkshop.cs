@@ -132,6 +132,7 @@ namespace Freezer.Foundation
                 if(mortarDip!=pail && tool.PaintCharge==0){
                     pail.SupplyUnits-=MortarBedCapacity;tool.PaintCharge=MortarBedCapacity;
                     RefreshMortarBucket(pail);RefreshMortarBlade(tool,blade);crewRevision++;Feedback(.14f);
+                    PlayWorkshopCue(WorkshopCue.MortarLoad,point);
                 }
                 mortarDip=pail;return;
             }
@@ -149,6 +150,7 @@ namespace Freezer.Foundation
             if(!closest)return;
             closest.MortarUnits=MortarBedCapacity;tool.PaintCharge=0;crewRevision++;
             RefreshBrickMortar(closest);MarkFreshMortar(closest);RefreshMortarBlade(tool,blade);Feedback(.18f);
+            PlayWorkshopCue(WorkshopCue.MortarSpread,closest.transform.TransformPoint(Vector3.up*closest.Extents.y*.5f));
             RecordWorkshopPractice("brick");
         }
         static bool BrickSeatFits(Vector3 upperBottom,Vector3 lowerSize,float upperUp,float align)=>upperUp>.94f &&
@@ -186,6 +188,7 @@ namespace Freezer.Foundation
                     if(lift>0)upper.Body.position+=a.up*lift;
                     upper.Body.linearVelocity=default;upper.Body.angularVelocity=default;
                     Link(upper,lower);
+                    PlayWorkshopCue(WorkshopCue.BrickSeat,b.TransformPoint(Vector3.down*upper.Extents.y*.5f));
                     return; // Limit joint work to one settled pair per scan.
                 }
             }

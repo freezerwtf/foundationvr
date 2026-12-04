@@ -122,7 +122,8 @@ namespace Freezer.Foundation
                 if(!item || item.Stock!=StockKind.Ladder || !LadderStillClimbable(item,hand))continue;
                 var local=item.transform.InverseTransformPoint(hand.position);
                 if(Mathf.Abs(local.x)>item.Extents.x*.39f || !Enumerable.Range(0,9).Any(i=>Mathf.Abs(local.y-LadderRungY(item.Extents.y,i))<.086f))continue;
-                ladderGrab=item;ladderGrabHand=hand;ladderHandY=walker.transform.InverseTransformPoint(hand.position).y;Feedback(.12f);return true;
+                ladderGrab=item;ladderGrabHand=hand;ladderHandY=walker.transform.InverseTransformPoint(hand.position).y;Feedback(.12f);
+                PlayWorkshopCue(WorkshopCue.LadderRung,hand.position);return true;
             }
             return false;
         }

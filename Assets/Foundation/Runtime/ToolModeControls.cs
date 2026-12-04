@@ -75,6 +75,10 @@ namespace Freezer.Foundation
                 carriedScrew=null;carryingDrill=null;
             }
             Feedback(.13f);
+            var cue=item.Tool==ToolKind.Drill
+                ?(state.Alternate?WorkshopCue.DrillReverse:WorkshopCue.DrillForward)
+                :(state.Alternate?WorkshopCue.BladeOut:WorkshopCue.BladeIn);
+            PlayWorkshopCue(cue,state.Lever?state.Lever.position:item.transform.position);
             if(item.Tool==ToolKind.Drill && state.Alternate)RecordWorkshopPractice("drill-reverse");
             Tell(item.Tool==ToolKind.Drill
                 ?state.Alternate?"Drill: reverse":"Drill: forward"

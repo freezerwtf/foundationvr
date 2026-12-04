@@ -184,6 +184,7 @@ namespace Freezer.Foundation
                 if(shovelGravelScoops>0 || !FindShovelContact(edge,prior,shovel,out var surface) ||
                    !ExcavateAmount(surface,true,false,out var captured))return false;
                 SetShovelLoad(shovelLoad+captured,shovelScoops+1,shovel);
+                PlayWorkshopCue(WorkshopCue.SoilScoop,surface);
             }
             moundRakeTravel=0;soilDumpArmed=false;
             nextBladeDig=Time.unscaledTime+.14f;Feedback(.26f);RecordWorkshopPractice("shovel");return true;
@@ -216,12 +217,14 @@ namespace Freezer.Foundation
             shovelGravelScoops++;
             SetShovelLoad(shovelGravelScoops*GravelScoopLoad,shovelGravelScoops,shovel);
             OnLocalGroundChanged(point,false);crewRevision++;
+            PlayWorkshopCue(WorkshopCue.GravelScoop,point);
             return true;
         }
 
         bool DumpShovelAt(Vector3 target,SiteObject shovel)
         {
-            if(shovelGravelScoops>0){
+            bool gravelDump=shovelGravelScoops>0;
+            if(gravelDump){
                 if(!TrySpreadGravel(target+Vector3.up*.24f))return false;
                 shovelGravelScoops--;
                 SetShovelLoad(shovelGravelScoops*GravelScoopLoad,shovelGravelScoops,shovel);
@@ -231,6 +234,7 @@ namespace Freezer.Foundation
                 SetShovelLoad(shovelLoad-deposited,shovelScoops,shovel);
             }
             soilDumpArmed=false;digArmed=haveDigSample=false;nextBladeDig=Time.unscaledTime+.14f;
+            PlayWorkshopCue(gravelDump?WorkshopCue.GravelDump:WorkshopCue.SoilDump,target);
             Feedback(.16f);return true;
         }
 
@@ -335,6 +339,7 @@ namespace Freezer.Foundation
             if(patch){if(LiftGravel(patch,held)){Tell("Gravel in the shovel.");RecordWorkshopPractice("shovel");}return;}
             if(ExcavateAmount(hit,true,false,out var amount)){
                 SetShovelLoad(shovelLoad+amount,shovelScoops+1,held);
+                PlayWorkshopCue(WorkshopCue.SoilScoop,hit);
                 Tell(shovelScoops>=ShovelCapacity?"Shovel full. Click terrain to tip both scoops.":"One scoop in the shovel. Click terrain to take another.");
                 Feedback(.26f);RecordWorkshopPractice("shovel");
             }

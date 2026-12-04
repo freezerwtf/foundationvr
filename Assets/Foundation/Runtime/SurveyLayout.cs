@@ -102,6 +102,7 @@ namespace Freezer.Foundation
             surveyLines.RemoveAll(line=>line.A==stake.Id || line.B==stake.Id);
             stake.gameObject.SetActive(false);Destroy(stake.gameObject);
             RebuildSurveyViews();crewRevision++;Feedback(.18f);
+            PlayWorkshopCue(WorkshopCue.StakePack,stake.transform.position);
             Tell("Stake packed away.");
         }
         bool surveyLeft;
