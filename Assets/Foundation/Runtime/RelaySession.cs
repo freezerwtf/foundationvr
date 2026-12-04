@@ -31,7 +31,10 @@ namespace Freezer.Foundation
             if(index>=0 && index+1<args.Length)return args[index+1];
 #endif
             var config=Resources.Load<TextAsset>("RelayEndpoint");
-            return config?config.text.Trim():"";
+            var value=config?config.text.Trim():string.Empty;
+            // Keep the official relay available even if a cloud build omits the TextAsset.
+            return Uri.TryCreate(value,UriKind.Absolute,out var endpoint) && endpoint.Scheme=="wss"
+                ? value : "wss://relay.freezer.wtf/";
         }
         void BeginRelay(bool host,string invite="",bool resume=false)
         {
