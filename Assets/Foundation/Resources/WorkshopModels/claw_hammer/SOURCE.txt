@@ -1,0 +1,1 @@
+Grab3D Claw Hammer (Lightweight), CC0. Source project: https://grab3d.com/models/tools/claw-hammer/ . Original FBX is unchanged; original OBJ package supplied the base-color and normal textures. Working face, claw and grip markers are fitted by Foundation.

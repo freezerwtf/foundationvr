@@ -4,11 +4,21 @@ using UnityEngine;
 
 namespace Freezer.Foundation
 {
+    [Serializable] public struct SurveyCutData
+    {
+        public int Index, SampleMask;
+    }
+
     public sealed partial class FoundationWorld
     {
         const int MaxEarthworkRecords=20000;
         const float SoilNoiseEpsilon=.000001f;
-        const float MaxShovelLoad=.48f;
+        const int ShovelCapacity=2;
+        const float MaxSingleScoop=.48f;
+        const float MaxShovelLoad=ShovelCapacity*MaxSingleScoop;
+        const int FullSoilBrush=(1<<25)-1;
+        int shovelScoops;
+        readonly List<SurveyCutData> surveyCuts=new();
         readonly List<SoilDepositData> soilDeposits=new();
         readonly RaycastHit[] soilProbe=new RaycastHit[24];
         SiteObject digShovel;
@@ -27,7 +37,7 @@ namespace Freezer.Foundation
 
         void ResetEarthwork()
         {
-            soilDeposits.Clear();legacyEarthworkCuts=0;SetShovelLoad(0);
+            soilDeposits.Clear();surveyCuts.Clear();legacyEarthworkCuts=0;SetShovelLoad(0,0);
         }
 
         // Subsystems such as concrete and surveying still use their outdoor-only rules.
@@ -133,13 +143,11 @@ namespace Freezer.Foundation
                 // Simply lift the blade clear of the cut, then tip. A horizontal carry pose is
                 // optional; a release-height latch keeps the dirt from spilling at pickup.
                 if(clearance>=.19f && faceUp>=-.15f)soilDumpArmed=true;
-                if(!soilDumpArmed || faceUp>-.31f || Time.unscaledTime<nextBladeDig)return false;
-                if(!FindShovelDumpTarget(scoop,shovel,out var target))return false;
-                var deposited=DepositSoil(target,shovelLoad,true);
-                if(deposited<=SoilNoiseEpsilon)return false;
-                SetShovelLoad(shovelLoad-deposited,shovel);
-                soilDumpArmed=false;digArmed=haveDigSample=false;nextBladeDig=Time.unscaledTime+.14f;
-                Feedback(.16f);return true;
+                if(soilDumpArmed && faceUp<=-.31f){
+                    if(Time.unscaledTime<nextBladeDig || !FindShovelDumpTarget(scoop,shovel,out var target))return false;
+                    return DumpShovelAt(target,shovel);
+                }
+                if(shovelScoops>=ShovelCapacity || faceUp<-.16f)return false;
             }
             float bladeDown=Vector3.Dot(-shovel.transform.up,Vector3.down);
             float height=SoilElevation(edge),gap=edge.y-height;
@@ -164,18 +172,34 @@ namespace Freezer.Foundation
             if(Time.unscaledTime<nextBladeDig ||
                !FindShovelContact(edge,prior,shovel,out var surface) ||
                !ExcavateAmount(surface,true,false,out var captured))return false;
-            moundRakeTravel=0;SetShovelLoad(captured,shovel);
+            moundRakeTravel=0;soilDumpArmed=false;SetShovelLoad(shovelLoad+captured,shovelScoops+1,shovel);
             nextBladeDig=Time.unscaledTime+.14f;Feedback(.26f);return true;
         }
 
         // The replay brush is deterministic. We clip individual samples at the footprint
         // and terrain edges, so exposed dirt right beside a fixed slab stays usable.
         bool Excavate(Vector3 hit,bool record=true,bool replay=false)=>ExcavateAmount(hit,record,replay,out _);
-        bool ExcavateAmount(Vector3 hit,bool record,bool replay,out float amount,bool legacy=false)
+        bool DumpShovelAt(Vector3 target,SiteObject shovel)
+        {
+            var deposited=DepositSoil(target,shovelLoad,true);
+            if(deposited<=SoilNoiseEpsilon)return false;
+            SetShovelLoad(shovelLoad-deposited,shovelScoops,shovel);
+            soilDumpArmed=false;digArmed=haveDigSample=false;nextBladeDig=Time.unscaledTime+.14f;
+            Feedback(.16f);return true;
+        }
+
+        bool ExcavateAmount(Vector3 hit,bool record,bool replay,out float amount,bool legacy=false,int savedMask=FullSoilBrush)
         {
             amount=0;
             if(!SoilCoordinates(hit,out var x,out var z) || !OutdoorDigCentre(hit) || digs.Count>=MaxEarthworkRecords)return false;
             if(!replay && FootingOccupies(hit,.16f))return false;
+            DigRectangle? marked=null;
+            if(!replay){
+                var zones=ActiveDigRectangles();
+                foreach(var zone in zones)if(zone.Contains(hit)){marked=zone;break;}
+                if(zones.Count>0 && !marked.HasValue){Tell("Dig inside the four stakes, or pack one away.");return false;}
+            }
+            int actualMask=0;
             int max=soil.heightmapResolution-1, x0=Math.Max(0,x-2), z0=Math.Max(0,z-2);
             int width=Math.Min(max,x+2)-x0+1, depth=Math.Min(max,z+2)-z0+1;
             if(legacy && (width!=5 || depth!=5))return false;
@@ -184,13 +208,23 @@ namespace Freezer.Foundation
             for(int i=0;i<depth;i++)for(int j=0;j<width;j++){
                 int dx=x0+j-x,dz=z0+i-z;
                 if(!legacy && !OutdoorDigCentre(groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz)))continue;
+                int bit=1<<((dz+2)*5+dx+2);
+                if((savedMask&bit)==0 || (marked.HasValue &&
+                    !marked.Value.Contains(groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz))))continue;
                 float weight=Mathf.Clamp01(1-Mathf.Sqrt(dx*dx+dz*dz)/2.25f);
+                if(weight<=0)continue;
+                actualMask|=bit;
                 float lowered=Mathf.Max(legacy?.08f:0,h[i,j]-.045f*weight);
                 amount+=h[i,j]-lowered;h[i,j]=lowered;
             }
-            if(amount<=SoilNoiseEpsilon && !replay)return false;
+            if(amount<=SoilNoiseEpsilon && !replay){
+                if(marked.HasValue && actualMask==0)Tell("Aim nearer the centre of the marked patch.");
+                return false;
+            }
             if(amount>SoilNoiseEpsilon)SetEarthHeights(x0,z0,h);
             if(record){
+                if(replay?savedMask!=FullSoilBrush:marked.HasValue && actualMask!=0)
+                    surveyCuts.Add(new SurveyCutData{Index=digs.Count,SampleMask=replay?savedMask:actualMask});
                 digs.Add(hit);
                 if(!replay){crewRevision++;if(concreteGuideStep==1)concreteGuideStep=2;}
             }
@@ -241,22 +275,26 @@ namespace Freezer.Foundation
 
         void UseDesktopShovel(Vector3 hit)
         {
-            if(shovelLoad>SoilNoiseEpsilon){
-                float deposited=DepositSoil(hit,shovelLoad,true);
-                if(deposited>SoilNoiseEpsilon){SetShovelLoad(shovelLoad-deposited,held);Tell("Soil tipped.");Feedback(.16f);}
+            if(shovelScoops>=ShovelCapacity){
+                if(DumpShovelAt(hit,held))Tell("Soil tipped.");
                 return;
             }
-            if(ExcavateAmount(hit,true,false,out var amount)){SetShovelLoad(amount,held);Tell("Soil in the shovel. Click terrain to tip it.");Feedback(.26f);}
+            if(ExcavateAmount(hit,true,false,out var amount)){
+                SetShovelLoad(shovelLoad+amount,shovelScoops+1,held);
+                Tell(shovelScoops>=ShovelCapacity?"Shovel full. Click terrain to tip both scoops.":"One scoop in the shovel. Click terrain to take another.");
+                Feedback(.26f);
+            }
         }
 
-        void SetShovelLoad(float value,SiteObject shovel=null)
+        void SetShovelLoad(float value,int scoops,SiteObject shovel=null)
         {
             shovelLoad=Mathf.Clamp(value,0,MaxShovelLoad);
             if(shovelLoad<=SoilNoiseEpsilon){
-                shovelLoad=0;
+                shovelLoad=0;shovelScoops=0;
                 if(shovelSoilVisual)shovelSoilVisual.SetActive(false);
                 return;
             }
+            shovelScoops=Mathf.Clamp(scoops,1,ShovelCapacity);
             if(!shovel)shovel=tools.Find(t=>t && t.Tool==ToolKind.Shovel);
             if(!shovel)return;
             if(!shovelSoilVisual || shovelSoilVisual.transform.parent!=shovel.transform){
@@ -270,7 +308,7 @@ namespace Freezer.Foundation
                 var box=shovel.GetComponent<BoxCollider>();
                 shovelSoilVisual.transform.localPosition=box?box.center+new Vector3(0,-box.size.y*.365f,box.size.z*.38f):new Vector3(0,-.43f,.028f);
             }
-            float fraction=Mathf.Clamp(shovelLoad/.31f,.20f,1f);
+            float fraction=Mathf.Clamp(shovelLoad/.50f,.20f,1f);
             shovelSoilVisual.transform.localScale=new Vector3(Mathf.Lerp(.72f,1,fraction),Mathf.Lerp(.67f,1,fraction),Mathf.Lerp(.42f,1,fraction));
             shovelSoilVisual.SetActive(true);
         }
@@ -300,7 +338,18 @@ namespace Freezer.Foundation
         static bool ValidEarthwork(WorldData w)
         {
             if(w.EarthworkVersion<0 || w.EarthworkVersion>1 || w.SoilLegacyCuts<0 || w.SoilLegacyCuts>w.Excavations.Count)return false;
-            if(!float.IsFinite(w.ShovelLoad) || w.ShovelLoad<0 || w.ShovelLoad>MaxShovelLoad)return false;
+            if(!float.IsFinite(w.ShovelLoad) || w.ShovelLoad<0 || w.ShovelLoad>MaxShovelLoad ||
+               w.ShovelScoops<0 || w.ShovelScoops>ShovelCapacity || (w.ShovelScoops>0 && w.ShovelLoad<=SoilNoiseEpsilon) ||
+               ((w.ShovelScoops==1 || w.ShovelScoops==0) && w.ShovelLoad>MaxSingleScoop))return false;
+            if(w.SurveyCuts!=null){
+                if(w.SurveyCuts.Count>w.Excavations.Count)return false;
+                int previousCut=LegacyEarthworkCount(w)-1;
+                foreach(var clip in w.SurveyCuts){
+                    if(clip.Index<=previousCut || clip.Index>=w.Excavations.Count ||
+                       clip.SampleMask<=0 || clip.SampleMask>FullSoilBrush)return false;
+                    previousCut=clip.Index;
+                }
+            }
             if(w.SoilDeposits==null)return true;
             if(w.SoilDeposits.Count>MaxEarthworkRecords)return false;
             int previous=0;
@@ -314,11 +363,31 @@ namespace Freezer.Foundation
             return true;
         }
 
+        void CaptureSurveyEarthwork(WorldData snapshot)
+        {
+            snapshot.ShovelScoops=shovelScoops;
+            snapshot.SurveyCuts=new(surveyCuts);
+        }
+
+        bool SurveyEarthworkPrefixMatches(WorldData w)
+        {
+            int incoming=0;
+            if(w.SurveyCuts!=null){
+                foreach(var item in w.SurveyCuts){
+                    if(item.Index>=digs.Count)break;
+                    if(incoming>=surveyCuts.Count || surveyCuts[incoming].Index!=item.Index ||
+                       surveyCuts[incoming].SampleMask!=item.SampleMask)return false;
+                    incoming++;
+                }
+            }
+            return incoming==surveyCuts.Count;
+        }
+
         static int LegacyEarthworkCount(WorldData w)=>w.EarthworkVersion==0?w.Excavations.Count:w.SoilLegacyCuts;
         void ReplayEarthwork(WorldData w)
         {
             var incoming=w.SoilDeposits;
-            int deposit=soilDeposits.Count,nextCut=digs.Count;
+            int deposit=soilDeposits.Count,nextCut=digs.Count,nextSurvey=surveyCuts.Count;
             bool works=nextCut<w.Excavations.Count || (incoming!=null && deposit<incoming.Count);
             legacyEarthworkCuts=LegacyEarthworkCount(w);
             earthworkReplay=true;
@@ -330,14 +399,17 @@ namespace Freezer.Foundation
                         soilDeposits.Add(d);
                     }
                     if(nextCut>=w.Excavations.Count)break;
-                    ExcavateAmount(w.Excavations[nextCut],true,true,out _,nextCut<legacyEarthworkCuts);
+                    int mask=FullSoilBrush;
+                    if(w.SurveyCuts!=null && nextSurvey<w.SurveyCuts.Count && w.SurveyCuts[nextSurvey].Index==nextCut)
+                        mask=w.SurveyCuts[nextSurvey++].SampleMask;
+                    ExcavateAmount(w.Excavations[nextCut],true,true,out _,nextCut<legacyEarthworkCuts,mask);
                     nextCut++;
                 }
             }finally{
                 earthworkReplay=false;
                 if(works)soil.SyncHeightmap();
             }
-            SetShovelLoad(w.ShovelLoad);
+            SetShovelLoad(w.ShovelLoad,w.ShovelScoops>0?w.ShovelScoops:1);
         }
     }
 }

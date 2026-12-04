@@ -14,7 +14,94 @@ namespace Freezer.Foundation
         const int MaxSurveyLines=120, MaxSurveyStakes=96;
         readonly List<SurveyLineData> surveyLines=new();
         readonly List<LineRenderer> surveyLineViews=new();
-        SiteObject surveyStart,desktopSurveyStart;
+        SiteObject surveyStart,desktopSurveyStart,surveyPackStake;
+        Vector3 surveyPackHandOrigin;
+        bool surveyPackLeft;
+
+        readonly struct DigRectangle
+        {
+            readonly Vector2[] corners;
+            public DigRectangle(Vector2[] corners){this.corners=corners;}
+            public bool Contains(Vector3 point){
+                var p=new Vector2(point.x,point.z);
+                // Check the planted polygon itself, not its world-axis bounding box.
+                for(int i=0;i<4;i++){
+                    var start=corners[i];var edge=corners[(i+1)%4]-start;var delta=p-start;
+                    if(edge.x*delta.y-edge.y*delta.x < -.004f*edge.magnitude)return false;
+                }
+                return true;
+            }
+        }
+
+        static bool TryDigRectangle(Vector3[] points,out DigRectangle bounds)
+        {
+            bounds=default;
+            if(points==null || points.Length!=4)return false;
+            Vector2 centre=Vector2.zero;
+            var corners=new Vector2[4];
+            for(int i=0;i<4;i++){corners[i]=new Vector2(points[i].x,points[i].z);centre+=corners[i];}
+            centre*=.25f;
+            Array.Sort(corners,(a,b)=>Mathf.Atan2(a.y-centre.y,a.x-centre.x).CompareTo(Mathf.Atan2(b.y-centre.y,b.x-centre.x)));
+            var ab=corners[1]-corners[0];var ad=corners[3]-corners[0];
+            float width=ab.magnitude,depth=ad.magnitude;
+            if(width<.24f || depth<.24f)return false;
+            // Allow modest placement error, but still clip each sample to the guides.
+            if(Mathf.Abs(Vector2.Dot(ab/width,ad/depth))>.10f ||
+               (corners[2]-(corners[0]+ab+ad)).sqrMagnitude>Mathf.Pow(.045f+Mathf.Min(width,depth)*.055f,2))return false;
+            for(int i=0;i<4;i++){
+                var edge=corners[(i+1)%4]-corners[i];
+                var next=corners[(i+2)%4]-corners[(i+1)%4];
+                if(edge.x*next.y-edge.y*next.x<=0)return false;
+            }
+            bounds=new DigRectangle(corners);return true;
+        }
+
+        List<DigRectangle> ActiveDigRectangles()
+        {
+            var stakes=pieces.Where(p=>p && p.Stock==StockKind.SurveyStake && p.gameObject.activeInHierarchy).ToArray();
+            var result=new List<DigRectangle>();
+            if(stakes.Length<4)return result;
+            if(stakes.Length==4 && TryDigRectangle(stakes.Select(p=>p.transform.position).ToArray(),out var automatic)){
+                result.Add(automatic);return result;
+            }
+            // With extra survey pegs, explicit closed four-stake strings mark separate plots.
+            var byId=stakes.ToDictionary(p=>p.Id);
+            var graph=stakes.ToDictionary(p=>p.Id,p=>new List<string>());
+            foreach(var line in surveyLines)
+                if(graph.TryGetValue(line.A,out var a) && graph.TryGetValue(line.B,out var b)){a.Add(line.B);b.Add(line.A);}
+            var seen=new HashSet<string>();
+            foreach(var stake in stakes){
+                if(!seen.Add(stake.Id))continue;
+                var cluster=new List<string>{stake.Id};
+                for(int i=0;i<cluster.Count;i++)foreach(var id in graph[cluster[i]])if(seen.Add(id))cluster.Add(id);
+                if(cluster.Count==4 && cluster.All(id=>graph[id].Count==2) &&
+                   TryDigRectangle(cluster.Select(id=>byId[id].transform.position).ToArray(),out var marked))result.Add(marked);
+            }
+            return result;
+        }
+
+        SiteObject SurveyPackNear(Vector3 hand)
+        {
+            float nearest=.115f*.115f;SiteObject best=null;
+            foreach(var stake in pieces){
+                if(!stake || stake.Stock!=StockKind.SurveyStake || !stake.gameObject.activeInHierarchy)continue;
+                float d=(StakeKnot(stake)-Vector3.up*.23f-hand).sqrMagnitude;
+                if(d<nearest){nearest=d;best=stake;}
+            }
+            return best;
+        }
+
+        void PackSurveyStake(SiteObject stake)
+        {
+            if(!stake || CrewGuest || stake.Stock!=StockKind.SurveyStake || !pieces.Remove(stake))return;
+            if(surveyStart==stake)CancelSurveyGrip();
+            if(desktopSurveyStart==stake)desktopSurveyStart=null;
+            if(surveyPackStake==stake)surveyPackStake=null;
+            surveyLines.RemoveAll(line=>line.A==stake.Id || line.B==stake.Id);
+            stake.gameObject.SetActive(false);Destroy(stake.gameObject);
+            RebuildSurveyViews();crewRevision++;Feedback(.18f);
+            Tell("Stake packed away.");
+        }
         bool surveyLeft;
         LineRenderer surveyPreview;
         Material surveyThread;
@@ -50,7 +137,12 @@ namespace Freezer.Foundation
         }
         bool TrySurveyGrip(bool left,Transform hand)
         {
-            if(CrewGuest || !hardwareXR || surveyStart || !hand)return false;
+            if(CrewGuest || !hardwareXR || surveyStart || surveyPackStake || !hand)return false;
+            var shaft=SurveyPackNear(hand.position);
+            if(shaft){
+                surveyPackStake=shaft;surveyPackHandOrigin=hand.position;surveyPackLeft=left;
+                Feedback(.10f);return true;
+            }
             var stake=SurveyKnotNear(hand.position);if(!stake)return false;
             surveyStart=stake;surveyLeft=left;
             if(!surveyPreview)surveyPreview=MakeSurveyLine("Survey string preview");
@@ -60,7 +152,16 @@ namespace Freezer.Foundation
         }
         void UpdateSurveyGrip(bool cancel,bool gripRight,bool gripLeft)
         {
-            if(cancel){CancelSurveyGrip();return;}
+            if(cancel){CancelSurveyGrip();surveyPackStake=null;return;}
+            if(surveyPackStake){
+                var packHand=surveyPackLeft?leftAnchor:rightAnchor;
+                if(!packHand || CrewGuest || !(surveyPackLeft?leftTracked:rightTracked) ||
+                   !(surveyPackLeft?gripLeft:gripRight)){surveyPackStake=null;return;}
+                var motion=packHand.position-surveyPackHandOrigin;
+                if(motion.y>=.19f && new Vector2(motion.x,motion.z).sqrMagnitude<=.18f*.18f)PackSurveyStake(surveyPackStake);
+                else if(motion.sqrMagnitude>.65f*.65f)surveyPackStake=null;
+                return;
+            }
             if(!surveyStart)return;
             var hand=surveyLeft?leftAnchor:rightAnchor;
             if(!hand || !(surveyLeft?leftTracked:rightTracked) || CrewGuest){CancelSurveyGrip();return;}
@@ -83,9 +184,9 @@ namespace Freezer.Foundation
         void UseDesktopSurveyStake(SiteObject stake)
         {
             if(CrewGuest || hardwareXR || !stake)return;
-            if(!desktopSurveyStart){desktopSurveyStart=stake;Tell("Choose the other stake to tie the line.");return;}
+            if(!desktopSurveyStart){desktopSurveyStart=stake;Tell("Choose another stake to tie string, or this stake again to pack it.");return;}
             var start=desktopSurveyStart;desktopSurveyStart=null;
-            if(start!=stake)ToggleSurveyLine(start,stake);
+            if(start==stake)PackSurveyStake(stake);else ToggleSurveyLine(start,stake);
         }
         bool ToggleSurveyLine(SiteObject a,SiteObject b)
         {
@@ -129,7 +230,7 @@ namespace Freezer.Foundation
         }
         void ResetSurvey()
         {
-            CancelSurveyGrip();desktopSurveyStart=null;SetSurveyLines(null);
+            CancelSurveyGrip();desktopSurveyStart=surveyPackStake=null;SetSurveyLines(null);
         }
         static void ValidateSurvey(WorldData w)
         {

@@ -60,39 +60,61 @@ namespace Freezer.Foundation
             }
         }
 
+        void TitleOption(string key,string caption,float y,System.Action action,bool primary=false)
+        {
+            const float x=-173,width=292,height=42;
+            var frame=UiRect(menuPage,key,x,y,width,height);
+            var idle=primary?(Color)UiGold:new Color(0,0,0,0);
+            var over=primary?(Color)UiBright:new Color(.07f,.09f,.095f,.71f);
+            var plate=Fill(frame,"Title option",0,0,width,height,idle);
+            Label(frame,"Caption",caption,14,0,width-24,height,22,primary?UiInk:UiCream,FontStyle.Bold,TextAnchor.MiddleLeft);
+            RegisterUiButton(frame,key,width,height,action,plate,idle,over,true);
+        }
+        void TitlePlay()
+        {
+            if(File.Exists(SlotPath(workshopSlot))){
+                choosingNew=false;OpenTitleSlot(workshopSlot);return;
+            }
+            choosingNew=true;menuTab=20;DrawMenuPage();
+        }
+
         void DrawTitle()
         {
             if(!introComplete){DrawStudioIntro();return;}
             if(hardwareXR && !titleFitConfirmed){DrawHeight();return;}
-            var backdrop=UiRect(menuPage,"Title workshop backdrop",-500,-300,1800,1100).gameObject.AddComponent<RawImage>();
+            var backdrop=UiRect(menuPage,"Title workshop backdrop",-500,-310,1800,1100).gameObject.AddComponent<RawImage>();
             backdrop.texture=titleBackdropTexture;backdrop.raycastTarget=false;backdrop.enabled=!hardwareXR;
-            Fill(menuPage,"Full view shade",-500,-300,1800,1100,new Color32(14,19,20,(byte)(hardwareXR?15:125)));
-            Fill(menuPage,"Title gradient",-500,-300,1000,1100,new Color32(14,19,20,205));
-            Label(menuPage,"Title","FOUNDATION",-180,35,650,86,65,UiCream,FontStyle.Bold);
-            Label(menuPage,"Subtitle","BUILD YOUR OWN WORLD",-177,124,600,40,19,UiMute);
-            UiButton(menuPage,"NEW WORLD",-177,181,390,51,()=>{choosingNew=true;menuTab=20;DrawMenuPage();},true,display:"New World");
-            UiButton(menuPage,"LOAD WORLD",-177,240,390,51,()=>{choosingNew=false;menuTab=20;DrawMenuPage();},display:"Load World");
-            UiButton(menuPage,"ONLINE",-177,299,390,51,OpenCrew,display:"Join online");
-            UiButton(menuPage,"OPTIONS",-177,358,390,51,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
-            UiButton(menuPage,"EXIT",-177,417,390,40,Application.Quit,display:"Exit");
-            Label(menuPage,"Version","v"+Application.version,-177,458,270,27,16,UiMute);
+            Fill(menuPage,"Full view shade",-500,-310,1800,1100,new Color32(14,18,19,(byte)(hardwareXR?18:97)));
+            Fill(menuPage,"Title backing",-500,-310,695,1100,new Color32(20,17,14,137));
+            Label(menuPage,"Title","FOUNDATION",-173,47,625,72,57,UiCream,FontStyle.Bold);
+            TitleOption("PLAY","Play",140,TitlePlay,true);
+            TitleOption("NEW WORLD","New World",187,()=>{choosingNew=true;menuTab=20;DrawMenuPage();});
+            TitleOption("LOAD WORLD","Load World",234,()=>{choosingNew=false;menuTab=20;DrawMenuPage();});
+            TitleOption("ONLINE","Join World",281,OpenCrew);
+            TitleOption("OPTIONS","Settings",328,()=>{menuTab=3;DrawMenuPage();});
+            TitleOption("EXIT","Exit",375,Application.Quit);
+            Label(menuPage,"Version","v"+Application.version,-173,451,275,25,15,UiMute);
         }
 
         void DrawPause()
         {
-            Fill(menuPage,"Pause panel",245,50,310,374,new Color32(25,29,30,245));
-            Label(menuPage,"Pause heading","Paused",268,92,260,52,32,UiCream,FontStyle.Bold);
-            UiButton(menuPage,"RESUME",268,135,264,43,CloseMenuUI,true,display:"Resume");
-
-
-            UiButton(menuPage,"ONLINE",268,184,264,43,OpenCrew,display:"Online room");
-            UiButton(menuPage,"OPTIONS",268,233,264,43,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
-            UiButton(menuPage,"MAIN MENU",268,282,264,43,ReturnToTitle,display:"Save and return");
+            Fill(menuPage,"Pause panel",202,27,396,386,new Color32(23,27,32,248));
+            Label(menuPage,"Pause heading","PAUSED",220,47,360,46,30,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
+            Fill(menuPage,"Join code border",225,99,350,72,new Color32(110,117,120,255));
+            Fill(menuPage,"Join code field",227,101,346,68,new Color32(27,32,37,255));
+            Label(menuPage,"Code label","JOIN CODE",233,102,333,27,13,UiMute,FontStyle.Bold,TextAnchor.MiddleCenter);
+            Label(menuPage,"Code value",relayHost&&!string.IsNullOrEmpty(crewCode)?crewCode:Hosting?"Creating room":"No online room",230,126,340,38,21,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
+            if(relayHost && !string.IsNullOrEmpty(crewCode))
+                UiButton(menuPage,"ROTATE CODE",367,175,207,29,()=>RelayModerate("rotate"),compact:true,display:"Regenerate code");
+            UiButton(menuPage,"RESUME",225,215,350,38,CloseMenuUI,true,display:"Resume");
+            UiButton(menuPage,"ONLINE",225,257,350,38,OpenCrew,display:Hosting||CrewGuest?"Players":"Host or join a world");
+            UiButton(menuPage,"OPTIONS",225,299,350,38,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
+            UiButton(menuPage,"MAIN MENU",225,341,350,38,ReturnToTitle,display:"Return to Main Menu");
         }
 
         int spawnCategory;
         static readonly string[] SpawnGroups={"Wood","Metal","Bricks","Drywall","Tools","Props","Other"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13},new[]{1,10,14},new[]{2},new[]{3,15},new int[0],new[]{8,9},new[]{5,7,11}};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16},new[]{1,10,14},new[]{2,17},new[]{3,15},new int[0],new[]{8,9},new[]{5,7,11}};
         void SelectSpawnCategory(int category)
         {
             spawnCategory=category;showSpawnTools=category==4;
@@ -111,14 +133,14 @@ namespace Freezer.Foundation
                 UiButton(menuPage,category==4?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
                     ()=>SelectSpawnCategory(selected),spawnCategory==category,display:SpawnGroups[category]);
             }
-            string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster"};
+            string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster","Plywood sheet","Mortar pail"};
             Label(menuPage,"Category",SpawnGroups[spawnCategory],239,57,520,40,24,UiCream,FontStyle.Bold);
             if(showSpawnTools){
                 int slot=0;
                 foreach(var kind in PaletteToolKinds){
                     if(CrewGuest || !tools.Any(t=>t && t.PaletteManaged && t.Tool==kind))continue;
-                    var selected=kind;int x=238+(slot%3)*181,y=102+(slot/3)*53;slot++;
-                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind.ToString();
+                    var selected=kind;int x=238+(slot%3)*181,y=102+(slot/3)*48;slot++;
+                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind==ToolKind.BrickTrowel?"Brick trowel":kind==ToolKind.PlasteringFloat?"Plastering float":kind.ToString();
                     string id=kind==ToolKind.UtilityKnife?"TOOL UTILITY KNIFE":"TOOL "+kind.ToString().ToUpperInvariant();
                     UiButton(menuPage,id,x,y,169,45,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
                 }
@@ -128,7 +150,7 @@ namespace Freezer.Foundation
                     if(CrewGuest && !CrewMaterialAllowed(kind,0))continue;
                     if(!ResolveSpawnSelection(kind,0,out _,out _))continue;
                     int selected=kind;
-                    UiButton(menuPage,"MATERIAL "+kind,238+card++*181,102,169,93,
+                    UiButton(menuPage,"MATERIAL "+kind,238+(card%3)*181,102+(card++/3)*66,169,59,
                         ()=>{SelectSpawnMaterial(selected,0);DrawMenuPage();},spawnSelected && materialKind==kind,display:names[kind]);
                 }
                 if(spawnSelected && (materialKind<=1 || (materialKind>=10 && materialKind<15))){
@@ -142,7 +164,7 @@ namespace Freezer.Foundation
                     }
                 }
             }
-            if(spawnCategory==3)Label(menuPage,"Plaster help","Scoop plaster with the trowel; stroke a broad board face.",238,233,540,68,18,UiMute);
+            if(spawnCategory==3)Label(menuPage,"Plaster help","Load the plastering float, then stroke the broad face of the board.",238,233,540,68,18,UiMute);
             Label(menuPage,"Placement hint",spawnSelected?"Aim the ray and press trigger to place.":"Select an item to preview it.",238,354,540,40,18,UiCream);
             Label(menuPage,"Cancel hint","Close with A or the Close button.",238,396,540,31,16,UiMute);
         }
@@ -170,6 +192,7 @@ namespace Freezer.Foundation
                 ResetWorkshop();SelectSlot(slot);unreadableSlot=restoredBackup=false;
                 if(!TrySaveWorkshop()){AlertMenu(notice);return;}
             }else if(!ReadWorkshop(slot,backup)){AlertMenu(notice);return;}
+            ResetMovementActions(true);
             orderAccepted=false;showOrderInField=false;tutorialPaused=true;
             atTitle=false;ShowTitleScene(false);CloseMenuUI();noticeUntil=0;
         }
@@ -179,6 +202,7 @@ namespace Freezer.Foundation
             if(CrewGuest)CloseCrew(true);
             else if(!TrySaveWorkshop()){AlertMenu(notice);return;}
             if(Hosting)CloseCrew(false);
+            ResetMovementActions(true);
             atTitle=true;ShowTitleScene(true);menuTab=0;DrawMenuPage();PlaceMenuUI();
         }
     }

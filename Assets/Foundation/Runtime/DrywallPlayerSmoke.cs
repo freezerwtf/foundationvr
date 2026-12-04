@@ -95,7 +95,34 @@ namespace Freezer.Foundation
             var stud=Spawn(StockKind.Timber,new Vector3(1,.05f,.10f),contact+Vector3.down*.040f,Quaternion.identity);
             Physics.SyncTransforms();FastenDrywall(sheet,contact);Require(joints.Count==1,"Sheet did not fasten to touching timber");
             Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && joints.Count==1,"Sheet fastening did not survive save/load");
-            Debug.Log("[Foundation] Drywall scoring, snap, valid support and persistence smoke passed.");
+            ResetWorkshop();CloseMenuUI();
+            knife=tools.Single(t=>t.Tool==ToolKind.UtilityKnife);knife.gameObject.SetActive(true);Take(knife,ref held);
+            var stood=Spawn(StockKind.Drywall,new Vector3(1.20f,.0125f,.60f),new Vector3(-5,1,-4),Quaternion.Euler(47,16,12));
+            Take(stood,ref leftHeld);
+            var rotation=Quaternion.Euler(-27,79,36);
+            void PointKnife(Vector3 local,SiteObject item){
+                knife.transform.SetPositionAndRotation(item.transform.TransformPoint(local)-rotation*knife.WorkingTip.localPosition,rotation);
+            }
+            for(int z=0;z<=12;z++){
+                PointKnife(new Vector3(.18f,-.00625f,-.30f+z*.05f),stood);
+                UpdateDrywall(held,leftHeld,rightAnchor,leftAnchor,true,true);
+            }
+            Require(stood.DrywallScored && Mathf.Abs(stood.DrywallScoreX-.18f)<.002f,
+                "Rotated drywall underside could not be scored while held in the opposite hand");
+            Release(ref leftHeld);Release(ref held);ResetWorkshop();CloseMenuUI();
+            knife=tools.Single(t=>t.Tool==ToolKind.UtilityKnife);knife.gameObject.SetActive(true);Take(knife,ref held);
+            var boardOnEdge=Spawn(StockKind.Timber,new Vector3(1.20f,.055f,.135f),new Vector3(-5,1,-4),Quaternion.Euler(64,9,-12));
+            Take(boardOnEdge,ref leftHeld);
+            bool wasXR=hardwareXR;hardwareXR=true;
+            try{
+                PointKnife(new Vector3(-.15f,.20f,0),boardOnEdge);UpdatePhysicalCarving(held,leftHeld);
+                Require(boardOnEdge.Incisions.Count==0,"Knife at a distance engraved timber");
+                PointKnife(new Vector3(-.15f,-.0275f,0),boardOnEdge);UpdatePhysicalCarving(held,leftHeld);
+                PointKnife(new Vector3(-.061f,-.0275f,0),boardOnEdge);UpdatePhysicalCarving(held,leftHeld);
+                Require(boardOnEdge.Incisions.Count==2 && boardOnEdge.Incisions.All(i=>i.Face==-1 && ValidIncision(i,boardOnEdge.Extents)),
+                    "A quick angled stroke did not engrave segmented, save-compatible cuts in held wood");
+            }finally{hardwareXR=wasXR;Release(ref leftHeld);Release(ref held);}
+            Debug.Log("[Foundation] Knife scored held rotated drywall and engraved held timber; score, snap and persistence fixture passed.");
         }
     }
 }

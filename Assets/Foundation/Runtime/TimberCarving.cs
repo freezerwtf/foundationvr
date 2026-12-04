@@ -35,31 +35,29 @@ namespace Freezer.Foundation
         {
             var knife=right && right.IsTool && right.Tool==ToolKind.UtilityKnife?right:
                 left && left.IsTool && left.Tool==ToolKind.UtilityKnife?left:null;
-            if(!hardwareXR || CrewGuest || !knife || !knife.WorkingTip){carvingBoard=null;return;}
-            var tip=knife.WorkingTip.position;
-            var axis=knife.transform.right;
-            // The contact probe begins inside the hand-held model so the blade does not hit its own collider.
-            if(!Physics.Raycast(tip-axis*.013f,axis,out var hit,.025f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore) ||
-               Vector3.Dot(hit.normal,axis)>-.23f){carvingBoard=null;return;}
-            var board=hit.collider.GetComponentInParent<SiteObject>();
-            if(!board || board.IsTool || board.Stock!=StockKind.Timber || board==right || board==left){carvingBoard=null;return;}
-            var local=board.transform.InverseTransformPoint(hit.point);
-            var normal=board.transform.InverseTransformDirection(hit.normal);
+            if(!hardwareXR || CrewGuest || !FindKnifeContact(knife,StockKind.Timber,.0035f,.028f,null,
+                out var board,out var local,out int face)){carvingBoard=null;return;}
             var point=new Vector2(local.x,local.z);
-            if(Mathf.Abs(normal.y)<.97f || !IncisionPointFits(point,board.Extents)){carvingBoard=null;return;}
-            int face=normal.y>0?1:-1;
-            var delta=(point-carvePrevious).sqrMagnitude;
-            if(board!=carvingBoard || knife!=carvingKnife || face!=carvingFace || delta>IncisionMax*IncisionMax){
+            if(!IncisionPointFits(point,board.Extents)){carvingBoard=null;return;}
+            float delta=(point-carvePrevious).sqrMagnitude;
+            if(board!=carvingBoard || knife!=carvingKnife || face!=carvingFace || delta>.115f*.115f){
                 carvingBoard=board;carvingKnife=knife;carvingFace=face;carvePrevious=point;return;
             }
-            if(!IncisionStep(delta))return;
+            if(delta<IncisionMin*IncisionMin)return;
             var previous=carvePrevious;carvePrevious=point;
-            if(board.Incisions.Count>=MaxPieceIncisions || pieces.Sum(p=>p.Incisions.Count)>=MaxWorldIncisions)return;
-            if(board.Incisions.Any(i=>i.Face==face &&
-                (((i.Start-previous).sqrMagnitude<.00000625f && (i.End-point).sqrMagnitude<.00000625f) ||
-                 ((i.End-previous).sqrMagnitude<.00000625f && (i.Start-point).sqrMagnitude<.00000625f))))return;
-            board.Incisions.Add(new TimberIncision{Start=previous,End=point,Face=face});
-            RebuildIncisions(board);crewRevision++;Feedback(.035f);
+            int available=Mathf.Min(MaxPieceIncisions-board.Incisions.Count,MaxWorldIncisions-pieces.Sum(p=>p.Incisions.Count));
+            if(available<=0)return;
+            int segments=Mathf.CeilToInt(Mathf.Sqrt(delta)/(IncisionMax-.0001f));
+            if(segments<1 || segments>available)return;
+            for(int i=0;i<segments;i++){
+                var a=Vector2.Lerp(previous,point,i/(float)segments);
+                var b=Vector2.Lerp(previous,point,(i+1f)/segments);
+                if(board.Incisions.Any(j=>j.Face==face &&
+                    (((j.Start-a).sqrMagnitude<.00000625f && (j.End-b).sqrMagnitude<.00000625f) ||
+                     ((j.End-a).sqrMagnitude<.00000625f && (j.Start-b).sqrMagnitude<.00000625f))))continue;
+                board.Incisions.Add(new TimberIncision{Start=a,End=b,Face=face});
+            }
+            RebuildIncisions(board);crewRevision++;Feedback(.045f);
         }
 
         static bool ClipIncision(ref TimberIncision i,float min,float max,float shift)

@@ -1,0 +1,1 @@
+Grab3D Erasers, CC0: https://grab3d.com/models/props/eraser/ ; demo OBJ consists of two samples; runtime OBJ retains only one complete eraser and preserves source geometry and UVs.

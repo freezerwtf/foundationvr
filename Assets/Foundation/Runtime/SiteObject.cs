@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Freezer.Foundation
 {
-    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot }
-    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush }
+    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood }
+    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush, BrickTrowel, PlasteringFloat, Eraser }
     public sealed class SiteObject : MonoBehaviour
     {
         public Rigidbody Body;
@@ -15,7 +15,7 @@ namespace Freezer.Foundation
         public ToolKind Tool;
         public bool IsTool,WasCut,PaletteManaged;
         public bool DrywallScored; public float DrywallScoreX;
-        public int SupplyUnits;
+        public int SupplyUnits, MortarUnits;
         public string Id;
         public Vector3 Extents, HomePosition;
         public Quaternion HomeRotation;
@@ -23,7 +23,8 @@ namespace Freezer.Foundation
         public Vector3 PencilTip, PencilAxis;
         public bool HasScrewdriverTip;
         public Vector3 ScrewdriverTip,ScrewdriverAxis;
-        public Transform WorkingTip;
+        public Transform WorkingTip, MortarVisual;
+        public bool HasGripLocal; public Vector3 GripLocal;
         public Transform AggregateFill,PaintFill;
         public int PaintColour,PaintCharge;
         public Mesh PaintMesh,IncisionMesh;
@@ -62,6 +63,8 @@ namespace Freezer.Foundation
         public List<SoilDepositData> SoilDeposits;
         public int EarthworkVersion, SoilLegacyCuts;
         public float ShovelLoad;
+        public int ShovelScoops;
+        public List<SurveyCutData> SurveyCuts;
     }
     [Serializable] public struct SoilDepositData
     {
@@ -78,7 +81,7 @@ namespace Freezer.Foundation
         public StockKind Stock;
         public bool WasCut;
         public bool DrywallScored; public float DrywallScoreX;
-        public int SupplyUnits;
+        public int SupplyUnits, MortarUnits;
         public Vector3 Position, Size;
         public Quaternion Rotation;
         public List<Vector3> Marks = new();

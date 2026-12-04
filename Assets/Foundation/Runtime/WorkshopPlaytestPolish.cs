@@ -86,7 +86,7 @@ namespace Freezer.Foundation
             var part=c.GetComponentInParent<SiteObject>();
             if(!part)return c!=walker && (c.name.Contains("wall",System.StringComparison.OrdinalIgnoreCase) || c.name.Contains("bench",System.StringComparison.OrdinalIgnoreCase) || c.name.Contains("worktop",System.StringComparison.OrdinalIgnoreCase));
             return part!=tool && !part.IsTool &&
-                (part.Stock==StockKind.Timber || IsSteelStock(part.Stock) || part.Stock==StockKind.Brick ||
+                (IsTimberStock(part.Stock) || IsSteelStock(part.Stock) || part.Stock==StockKind.Brick ||
                  part.Stock==StockKind.Drywall || part.Stock==StockKind.Concrete);
         }
         void KeepToolBodyOutsideStock(SiteObject tool,ref Vector3 pos,ref Quaternion rot)

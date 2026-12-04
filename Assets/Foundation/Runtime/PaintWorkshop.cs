@@ -39,24 +39,69 @@ namespace Freezer.Foundation
             return paintMaterials[colour] ??= Shaded(colour==PlasterFinish?"Plaster skim":"Workshop paint "+colour,PaintColours[colour],colour==PlasterFinish?.03f:.29f);
         }
 
-        Transform PaintFillVisual(Transform pot,Bounds fit,int colour)
+        // The licensed pail's rim is at the top of its bounds. Its inner walls
+        // taper roughly from 55% of the width at the base to 88% at the mouth.
+        static float PailFillHeight(float fill)=>Mathf.Lerp(-.36f,.38f,Mathf.Clamp01(fill));
+        static Vector3 PailFillScale(Vector3 dimensions,float fill)=>new(
+            dimensions.x*Mathf.Lerp(.58f,.78f,Mathf.Clamp01(fill)),.004f,
+            dimensions.z*Mathf.Lerp(.61f,.82f,Mathf.Clamp01(fill)));
+        Transform MakePailFill(Transform pail,Bounds fit,string name,Material material)
         {
             var disk=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disk.name="Paint surface";disk.transform.SetParent(pot,false);
-            disk.transform.localPosition=fit.center;disk.transform.localScale=new(fit.size.x*.63f,.003f,fit.size.z*.63f);
-            disk.GetComponent<Collider>().enabled=false;
-            Destroy(disk.GetComponent<Collider>());
-            disk.GetComponent<Renderer>().sharedMaterial=PaintMaterial(colour);
+            disk.name=name;disk.transform.SetParent(pail,false);
+            disk.transform.localPosition=fit.center+Vector3.up*fit.size.y*PailFillHeight(1f);
+            disk.transform.localScale=PailFillScale(fit.size,1f);
+            var collider=disk.GetComponent<Collider>();collider.enabled=false;Destroy(collider);
+            disk.GetComponent<Renderer>().sharedMaterial=material;
             return disk.transform;
         }
+        void SetPailFill(Transform fill,BoxCollider box,int amount,int capacity)
+        {
+            if(!fill || !box)return;
+            fill.gameObject.SetActive(amount>0);
+            float fraction=amount/(float)capacity;
+            fill.localPosition=box.center+Vector3.up*box.size.y*PailFillHeight(fraction);
+            fill.localScale=PailFillScale(box.size,fraction);
+        }
+        Transform PaintFillVisual(Transform pot,Bounds fit,int colour)=>
+            MakePailFill(pot,fit,colour==PlasterFinish?"Plaster in pail":"Paint in pail",PaintMaterial(colour));
 
         void RefreshPaintPot(SiteObject pot)
         {
-            if(!pot || !pot.PaintFill)return;
+            if(!pot || pot.Stock!=StockKind.PaintPot || !pot.PaintFill)return;
             var box=pot.GetComponent<BoxCollider>();
-            pot.PaintFill.gameObject.SetActive(pot.SupplyUnits>0);
-            pot.PaintFill.localPosition=box.center+Vector3.up*box.size.y*Mathf.Lerp(-.25f,.15f,pot.SupplyUnits/(float)PaintPotCapacity);
+            SetPailFill(pot.PaintFill,box,pot.SupplyUnits,PaintPotCapacity);
             pot.PaintFill.GetComponent<Renderer>().sharedMaterial=PaintMaterial(pot.PaintColour);
+        }
+
+        SiteObject colouredBrush;
+        Renderer[] brushBristles;
+        MaterialPropertyBlock bristleTint;
+        int brushTintCharge=-1,brushTintColour=-1;
+        void RefreshBrushColour(SiteObject brush)
+        {
+            if(!brush)return;
+            if(colouredBrush!=brush){
+                colouredBrush=brush;
+                // The sourced FBX separates Beech handle, Steel ferrule, and
+                // one Bristle bundle, so no paint touches its metal or handle.
+                brushBristles=brush.GetComponentsInChildren<Renderer>(true).Where(r=>
+                    r.name.IndexOf("bristle",StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                brushTintCharge=-1;brushTintColour=-1;
+            }
+            if(brushTintCharge==brush.PaintCharge && brushTintColour==brush.PaintColour)return;
+            brushTintCharge=brush.PaintCharge;brushTintColour=brush.PaintColour;
+            bristleTint??=new MaterialPropertyBlock();
+            foreach(var bristles in brushBristles){
+                if(!bristles || !bristles.sharedMaterial)continue;
+                bristles.GetPropertyBlock(bristleTint);
+                var dry=bristles.sharedMaterial.color;
+                float load=brush.PaintCharge/(float)PaintBrushCapacity;
+                bool wet=brush.PaintCharge>0 && ValidPaintColour(brush.PaintColour);
+                bristleTint.SetColor("_Color",wet?Color.Lerp(dry,PaintColours[brush.PaintColour],Mathf.Lerp(.55f,.99f,load)):dry);
+                bristleTint.SetFloat("_Glossiness",wet?Mathf.Lerp(.26f,.49f,load):bristles.sharedMaterial.GetFloat("_Glossiness"));
+                bristles.SetPropertyBlock(bristleTint);
+            }
         }
 
         void UpdatePhysicalPaint(SiteObject right,SiteObject left)
@@ -64,6 +109,7 @@ namespace Freezer.Foundation
             var brush=right && right.IsTool && right.Tool==ToolKind.Paintbrush?right:
                 left && left.IsTool && left.Tool==ToolKind.Paintbrush?left:null;
             if(!brush || !brush.WorkingTip || !hardwareXR || CrewGuest){paintDip=null;paintSurface=null;return;}
+            RefreshBrushColour(brush);
             var tip=brush.WorkingTip.position;
             var bounds=brush.GetComponent<BoxCollider>();
             var axis=(tip-brush.transform.TransformPoint(bounds.center)).normalized;
@@ -79,7 +125,7 @@ namespace Freezer.Foundation
                     int add=PaintRefill(pot.SupplyUnits,brush.PaintCharge);
                     if(add>0){
                         brush.PaintColour=pot.PaintColour;brush.PaintCharge+=add;pot.SupplyUnits-=add;
-                        RefreshPaintPot(pot);crewRevision++;Feedback(.12f);
+                        RefreshPaintPot(pot);RefreshBrushColour(brush);crewRevision++;Feedback(.12f);
                     }
                 }
                 paintDip=pot;paintSurface=null;return;
@@ -104,51 +150,82 @@ namespace Freezer.Foundation
             int existing=target.Paint.FindIndex(t=>t.X==tile.X && t.Z==tile.Z && t.Face==tile.Face);
             if(existing>=0){if(target.Paint[existing].Colour==tile.Colour)return;target.Paint[existing]=tile;}
             else {if(target.Paint.Count>=MaxPaintTiles || pieces.Sum(p=>p.Paint.Count)>=MaxWorldPaintTiles)return;target.Paint.Add(tile);}
-            brush.PaintCharge--;RebuildPaint(target);crewRevision++;Feedback(.045f);
+            brush.PaintCharge--;RefreshBrushColour(brush);RebuildPaint(target);crewRevision++;Feedback(.045f);
         }
 
-        SiteObject plasterDip,plasterBoard;
+        SiteObject plasterDip,plasterBoard,plasterLoadTool;
         Vector3 plasterPrevious;
-        bool TransferPlaster(SiteObject trowel,Vector3 tip)
+        int plasterFace;
+        Transform plasterLoadVisual;
+        void RefreshPlasterLoad(SiteObject tool)
         {
-            // The trowel has one material load at a time.
-            if(trowelLoaded){plasterDip=null;plasterBoard=null;return false;}
+            if(!tool)return;
+            if(plasterLoadTool!=tool){
+                if(plasterLoadVisual)Destroy(plasterLoadVisual.gameObject);
+                plasterLoadTool=tool;plasterLoadVisual=null;
+            }
+            if(!plasterLoadVisual && tool.PaintCharge>0){
+                var box=tool.GetComponent<BoxCollider>();if(!box)return;
+                // This float applies material with the bottom of its broad plate.
+                var cover=Box("Wet plaster on float",box.center+Vector3.down*(box.size.y*.52f),
+                    new Vector3(box.size.x*.80f,.005f,box.size.z*.81f),PaintMaterial(PlasterFinish),tool.transform,false);
+                var collision=cover.GetComponent<Collider>();if(collision)collision.enabled=false;
+                plasterLoadVisual=cover.transform;
+            }
+            if(!plasterLoadVisual)return;
+            plasterLoadVisual.gameObject.SetActive(tool.PaintCharge>0);
+            var scale=plasterLoadVisual.localScale;
+            scale.y=Mathf.Lerp(.002f,.010f,Mathf.Clamp01(tool.PaintCharge/12f));
+            plasterLoadVisual.localScale=scale;
+        }
+        void TransferPlaster(SiteObject floatTool,Vector3 bladePoint)
+        {
+            RefreshPlasterLoad(floatTool);
             foreach(var pot in pieces){
                 if(!pot || pot.Stock!=StockKind.PaintPot || pot.PaintColour!=PlasterFinish || !pot.PaintFill ||
-                   pot.SupplyUnits<=0 || pot.transform.up.y<.75f)continue;
-                var q=pot.PaintFill.InverseTransformPoint(tip);
-                if(q.x*q.x+q.z*q.z>.22f || Mathf.Abs(tip.y-pot.PaintFill.position.y)>.047f)continue;
-                if(plasterDip!=pot && trowel.PaintCharge==0){
+                   pot.SupplyUnits<=0 || pot.transform.up.y<.75f || floatTool.transform.up.y<.42f)continue;
+                var q=pot.PaintFill.InverseTransformPoint(bladePoint);
+                if(q.x*q.x+q.z*q.z>.22f || Mathf.Abs(bladePoint.y-pot.PaintFill.position.y)>.047f)continue;
+                if(plasterDip!=pot && floatTool.PaintCharge==0){
                     var dose=Mathf.Min(12,pot.SupplyUnits);
-                    trowel.PaintCharge=dose;pot.SupplyUnits-=dose;
-                    RefreshPaintPot(pot);crewRevision++;Feedback(.12f);
+                    floatTool.PaintCharge=dose;pot.SupplyUnits-=dose;
+                    RefreshPaintPot(pot);RefreshPlasterLoad(floatTool);crewRevision++;Feedback(.12f);
                 }
-                plasterDip=pot;plasterBoard=null;return true;
+                plasterDip=pot;plasterBoard=null;return;
             }
             plasterDip=null;
-            if(trowel.PaintCharge==0){plasterBoard=null;return false;}
+            if(floatTool.PaintCharge==0){plasterBoard=null;return;}
             foreach(var board in pieces){
                 if(!board || board.Stock!=StockKind.Drywall)continue;
-                var local=board.transform.InverseTransformPoint(tip);var half=board.Extents*.5f;
+                var local=board.transform.InverseTransformPoint(bladePoint);var half=board.Extents*.5f;
                 if(Mathf.Abs(local.x)>half.x || Mathf.Abs(local.z)>half.z || Mathf.Abs(Mathf.Abs(local.y)-half.y)>.046f)continue;
                 int face=local.y>=0?1:-1;
-                if(plasterBoard!=board){
-                    plasterBoard=board;plasterPrevious=local;return true;
+                if(Vector3.Dot(floatTool.transform.up,board.transform.up*face)<.54f)continue;
+                if(plasterBoard!=board || plasterFace!=face){
+                    plasterBoard=board;plasterFace=face;plasterPrevious=local;return;
                 }
                 var step=local-plasterPrevious;step.y=0;
-                if(step.sqrMagnitude<.028f*.028f)return true;
+                if(step.sqrMagnitude<.028f*.028f)return;
                 plasterPrevious=local;
-                if(step.sqrMagnitude>.19f*.19f)return true;
-                var tile=new PaintTile{X=PaintIndex(local.x,board.Extents.x),Z=PaintIndex(local.z,board.Extents.z),Face=face,Colour=PlasterFinish};
-                int existing=board.Paint.FindIndex(x=>x.X==tile.X && x.Z==tile.Z && x.Face==tile.Face);
-                if(existing>=0 && board.Paint[existing].Colour==PlasterFinish)return true;
-                if(existing>=0)board.Paint[existing]=tile;
-                else if(board.Paint.Count<MaxPaintTiles && pieces.Sum(o=>o.Paint.Count)<MaxWorldPaintTiles)board.Paint.Add(tile);
-                else return true;
-                trowel.PaintCharge--;RebuildPaint(board);crewRevision++;Feedback(.045f);
-                return true;
+                if(step.sqrMagnitude>.19f*.19f)return;
+                // Cover a modest strip across the travel with the wide flat blade.
+                var cross=Vector3.Cross(Vector3.up,step.normalized)*.048f;
+                int added=0;
+                for(int i=-1;i<=1 && floatTool.PaintCharge>0;i++){
+                    var stroke=local+cross*i;
+                    if(Mathf.Abs(stroke.x)>half.x || Mathf.Abs(stroke.z)>half.z)continue;
+                    var tile=new PaintTile{X=PaintIndex(stroke.x,board.Extents.x),Z=PaintIndex(stroke.z,board.Extents.z),Face=face,Colour=PlasterFinish};
+                    int existing=board.Paint.FindIndex(x=>x.X==tile.X && x.Z==tile.Z && x.Face==tile.Face);
+                    if(existing>=0 && board.Paint[existing].Colour==PlasterFinish)continue;
+                    if(existing>=0)board.Paint[existing]=tile;
+                    else if(board.Paint.Count<MaxPaintTiles && pieces.Sum(o=>o.Paint.Count)<MaxWorldPaintTiles)board.Paint.Add(tile);
+                    else break;
+                    floatTool.PaintCharge--;added++;
+                }
+                if(added>0){RebuildPaint(board);RefreshPlasterLoad(floatTool);crewRevision++;Feedback(.045f);}
+                return;
             }
-            plasterBoard=null;return true;
+            plasterBoard=null;
         }
         void TransferCutPaint(SiteObject old,SiteObject left,SiteObject right,float cut,float leftX,float rightX)
         {

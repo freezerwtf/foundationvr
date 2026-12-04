@@ -14,6 +14,9 @@ namespace Freezer.Foundation
 
     {
 
+        Transform remoteWorkerRoot;
+        RiggedWorkshopBody remoteWorker;
+
         void ApplyPeerPose(Packet p)
 
         {
@@ -33,6 +36,15 @@ namespace Freezer.Foundation
             remoteHead.rotation=p.rotation;
 
             PlaceHand(remoteLeft,p.left,p.lh);PlaceHand(remoteRight,p.right,p.rh);
+            if(remoteWorkerRoot && remoteWorker!=null){
+                float fit=float.IsFinite(p.avatarCalibratedHeight) && p.avatarCalibratedHeight>=.45f &&
+                    p.avatarCalibratedHeight<=2.5f?p.avatarCalibratedHeight:DefaultStandingHeight;
+                float eyeHeight=float.IsFinite(p.avatarEyeHeight) && p.avatarEyeHeight>=.30f &&
+                    p.avatarEyeHeight<=2.7f?p.avatarEyeHeight:fit;
+                remoteWorkerRoot.localPosition=Vector3.down*eyeHeight;
+                remoteWorker.Pose(eyeHeight,fit,p.avatarSeated,p.lh,p.rh,
+                    remoteLeft.gameObject.activeSelf,remoteRight.gameObject.activeSelf,p.rotation);
+            }
 
             if(p.badge<0 || p.badge>=Callsigns.Length)throw new InvalidDataException();
 
@@ -80,12 +92,19 @@ namespace Freezer.Foundation
 
             remoteHead=Part("Hard hat",PrimitiveType.Sphere,new Vector3(0,.025f,0),new Vector3(.22f,.23f,.23f),cream);
 
-            Part("Work jacket",PrimitiveType.Capsule,new Vector3(0,-.39f,0),new Vector3(.37f,.24f,.24f),red);
+            var jacket=Part("Work jacket",PrimitiveType.Capsule,new Vector3(0,-.39f,0),new Vector3(.37f,.24f,.24f),red);
 
             remoteLeft=Part("Left glove",PrimitiveType.Sphere,Vector3.zero,new Vector3(.10f,.12f,.11f),dark);
 
             remoteRight=Part("Right glove",PrimitiveType.Sphere,Vector3.zero,new Vector3(.10f,.12f,.11f),dark);
 
+            remoteWorkerRoot=new GameObject("Remote worker floor reference").transform;
+            remoteWorkerRoot.SetParent(remoteBody.transform,false);
+            remoteWorker=RiggedWorkshopBody.TryCreate(remoteWorkerRoot,false);
+            if(remoteWorker!=null){
+                foreach(var placeholder in new[]{remoteHead,jacket,remoteLeft,remoteRight})
+                    placeholder.GetComponent<Renderer>().forceRenderingOff=true;
+            }
             remoteLabel=new GameObject("Crew nametag").transform;remoteLabel.SetParent(remoteBody.transform,false);
 
             remoteLabel.localPosition=Vector3.up*.28f;

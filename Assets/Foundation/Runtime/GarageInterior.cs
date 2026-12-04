@@ -54,6 +54,9 @@ namespace Freezer.Foundation
             BuildPaletteTool(ToolKind.Drill,new(.70f,1.21f,6.32f));
             BuildPaletteTool(ToolKind.Welder,new(-2.35f,1.21f,6.20f));
             BuildPaletteTool(ToolKind.Trowel,new(1.42f,1.19f,6.32f));
+            BuildPaletteTool(ToolKind.BrickTrowel,new(1.32f,1.19f,6.32f));
+            BuildPaletteTool(ToolKind.PlasteringFloat,new(1.18f,1.20f,6.28f));
+            BuildPaletteTool(ToolKind.Eraser,new(-.74f,1.21f,6.30f));
             BuildPaletteTool(ToolKind.Shovel,new(-3.10f,.72f,1.42f));
 
 

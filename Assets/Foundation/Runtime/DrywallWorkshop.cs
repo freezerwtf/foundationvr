@@ -6,17 +6,52 @@ namespace Freezer.Foundation
     public sealed partial class FoundationWorld
     {
         SiteObject scoreTarget, snapTarget;
-        float scoreX, scoreStartZ, scoreLastZ, snapStartY;
-        bool scoreFromPositive, snapUsesLeft;
+        float scoreX,scoreStartZ,scoreLastZ,snapStartY;
+        int scoreFace;
+        bool scoreFromPositive,snapUsesLeft;
+
+        // Held stock has its collider disabled. Work in stock-local coordinates rather than
+        // relying on a forward ray (which could miss the felt tip or hit the handle).
+        bool FindKnifeContact(SiteObject knife,StockKind stock,float edgeMargin,float faceTolerance,
+                              SiteObject excluded,out SiteObject board,out Vector3 local,out int face)
+        {
+            board=null;local=default;face=1;
+            if(!knife || !knife.WorkingTip)return false;
+            var tip=knife.WorkingTip.position;
+            float nearest=float.PositiveInfinity;
+            foreach(var part in pieces){
+                if(!part || !part.gameObject.activeInHierarchy || part==excluded || part.IsTool ||
+                    (part.Stock!=StockKind.Timber && part.Stock!=StockKind.Drywall))continue;
+                var p=part.transform.InverseTransformPoint(tip);var h=part.Extents*.5f;
+                                float margin=part.Stock==stock?edgeMargin:0f;
+                if(Mathf.Abs(p.x)>h.x-margin || Mathf.Abs(p.z)>h.z+.027f)continue;
+                int side=p.y>=0?1:-1;
+                // Preserve the face of an in-progress stroke through a millimetre of hand jitter.
+                if(part==scoreTarget && stock==StockKind.Drywall && Mathf.Abs(p.y)<h.y+.005f)side=scoreFace;
+                if(part==carvingBoard && stock==StockKind.Timber && Mathf.Abs(p.y)<h.y+.005f)side=carvingFace;
+                float normalGap=side*p.y-h.y;
+                if(normalGap<-.018f || normalGap>faceTolerance)continue;
+                float error=Mathf.Abs(normalGap)+2f*Mathf.Max(0,Mathf.Abs(p.z)-h.z);
+                if(error>=nearest)continue;
+                board=part;nearest=error;face=side;
+                local=new Vector3(p.x,side*h.y,Mathf.Clamp(p.z,-h.z,h.z));
+            }
+            return board!=null && board.Stock==stock;
+        }
 
         void SetDrywallScore(SiteObject board,float x)
         {
             board.DrywallScored=true;board.DrywallScoreX=x;
-            var line=new GameObject("Plasterboard score");line.transform.SetParent(board.transform,false);
-            var renderer=line.AddComponent<LineRenderer>();renderer.useWorldSpace=false;renderer.positionCount=2;
-            renderer.sharedMaterial=dark;renderer.startWidth=renderer.endWidth=.002f;
-            renderer.SetPosition(0,new Vector3(x,board.Extents.y*.5f+.001f,-board.Extents.z*.5f));
-            renderer.SetPosition(1,new Vector3(x,board.Extents.y*.5f+.001f,board.Extents.z*.5f));
+            // The save schema stores one score plane. Show the plane on both paper faces,
+            // so a scored sheet can be turned over to snap it without losing the guide.
+            foreach(int side in new[]{-1,1}){
+                var line=new GameObject("Plasterboard score");line.transform.SetParent(board.transform,false);
+                var renderer=line.AddComponent<LineRenderer>();renderer.useWorldSpace=false;renderer.positionCount=2;
+                renderer.sharedMaterial=dark;renderer.startWidth=renderer.endWidth=.003f;
+                float y=side*(board.Extents.y*.5f+.0012f);
+                renderer.SetPosition(0,new Vector3(x,y,-board.Extents.z*.5f));
+                renderer.SetPosition(1,new Vector3(x,y,board.Extents.z*.5f));
+            }
         }
 
         void UpdateDrywall(SiteObject right,SiteObject left,Transform rightHand,Transform leftHand,bool rightDown,bool leftDown)
@@ -32,12 +67,13 @@ namespace Freezer.Foundation
             if(!board || !board.DrywallScored || (!freeLeft && !freeRight)){snapTarget=null;return;}
             var free=freeLeft?leftHand:rightHand;
             var local=board.transform.InverseTransformPoint(free.position);
-            
             var half=board.Extents*.5f;
-            if(Mathf.Abs(local.x)>half.x+.12f || Mathf.Abs(local.z)>half.z+.12f || Mathf.Abs(local.y)>.15f ||
-               Mathf.Abs(local.x-board.DrywallScoreX)<.075f){snapTarget=null;return;}
-            if(snapTarget!=board || snapUsesLeft!=freeLeft){snapTarget=board;snapUsesLeft=freeLeft;snapStartY=local.y;return;}
-            if(Mathf.Abs(local.y-snapStartY)<.12f)return;
+            bool continuing=snapTarget==board && snapUsesLeft==freeLeft;
+            if(Mathf.Abs(local.x)>half.x+.12f || Mathf.Abs(local.z)>half.z+.12f ||
+               Mathf.Abs(local.y)>(continuing?.38f:.15f) ||
+               Mathf.Abs(local.x-board.DrywallScoreX)<.065f){snapTarget=null;return;}
+            if(!continuing){snapTarget=board;snapUsesLeft=freeLeft;snapStartY=local.y;return;}
+            if(Mathf.Abs(local.y-snapStartY)<.105f)return;
             var point=board.transform.TransformPoint(new Vector3(board.DrywallScoreX,0,0));
             if(right==board)Release(ref held);if(left==board)Release(ref leftHeld);
             snapTarget=null;Cut(board,point);
@@ -45,25 +81,27 @@ namespace Freezer.Foundation
 
         void ScoreDrywall(SiteObject knife)
         {
-            if(!knife.WorkingTip){scoreTarget=null;return;}
-            var tip=knife.WorkingTip.position;
-            SiteObject target=null;Vector3 local=default;
-            foreach(var candidate in pieces){
-                if(candidate.Stock!=StockKind.Drywall || candidate.DrywallScored || joints.Any(j=>j.A==candidate.Id || j.B==candidate.Id))continue;
-                var p=candidate.transform.InverseTransformPoint(tip);var h=candidate.Extents*.5f;
-                if(Mathf.Abs(p.x)>h.x-.075f || Mathf.Abs(p.y-h.y)>.025f || Mathf.Abs(p.z)>h.z+.045f)continue;
-                target=candidate;local=p;break;
+            if(!FindKnifeContact(knife,StockKind.Drywall,.075f,.032f,null,out var target,out var local,out int face) ||
+               target.DrywallScored || joints.Any(j=>j.A==target.Id || j.B==target.Id)){
+                scoreTarget=null;return;
             }
-            if(!target){scoreTarget=null;return;}
-            var half=target.Extents.z*.5f;
-            if(scoreTarget!=target){
-                if(Mathf.Abs(local.z)<half-.055f)return;
-                scoreTarget=target;scoreX=local.x;scoreStartZ=scoreLastZ=local.z;scoreFromPositive=local.z>0;return;
+            float half=target.Extents.z*.5f;
+            float edge=Mathf.Min(.065f,half*.24f);
+            if(scoreTarget!=target || scoreFace!=face){
+                scoreTarget=null;
+                if(Mathf.Abs(local.z)<half-edge)return;
+                scoreTarget=target;scoreFace=face;scoreX=local.x;
+                scoreStartZ=scoreLastZ=local.z;scoreFromPositive=local.z>0;
+                Feedback(.035f);return;
             }
-            if(Mathf.Abs(local.x-scoreX)>.025f || Mathf.Abs(local.z-scoreLastZ)>.18f){scoreTarget=null;return;}
+            if(Mathf.Abs(local.x-scoreX)>.040f || Mathf.Abs(local.z-scoreLastZ)>.16f){
+                scoreTarget=null;return;
+            }
             scoreLastZ=local.z;
-            if((scoreFromPositive && local.z> -half+.055f)||(!scoreFromPositive && local.z<half-.055f) || Mathf.Abs(local.z-scoreStartZ)<target.Extents.z-.11f)return;
-            SetDrywallScore(target,scoreX);crewRevision++;scoreTarget=null;Feedback(.16f);
+            if((scoreFromPositive && local.z>-half+edge)||(!scoreFromPositive && local.z<half-edge) ||
+               Mathf.Abs(local.z-scoreStartZ)<2f*(half-edge))return;
+            SetDrywallScore(target,scoreX);crewRevision++;scoreTarget=null;Feedback(.21f);
+            Tell("Score complete. Grip the sheet and bend the free side to snap it.");
         }
 
         void FastenDrywall(SiteObject sheet,Vector3 point)

@@ -33,6 +33,28 @@ namespace Freezer.Foundation
         bool opticalActionWasPressed;
         Vector3 landingPoint;
         bool canLand,menuTeleportEnabled;
+        bool virtualCrouched,jumpQueued,jumpHeld,crouchHeld;
+        float virtualCrouchOffset;
+        const float WorkshopJumpSpeed=2.5f;
+
+        void UpdateJumpAndCrouch(bool jumpPressed,bool crouchPressed)
+        {
+            if(crouchPressed && !crouchHeld)virtualCrouched=!virtualCrouched;
+            if(jumpPressed && !jumpHeld)jumpQueued=true;
+            jumpHeld=jumpPressed;crouchHeld=crouchPressed;
+        }
+
+        void ResetMovementActions(bool standing=false)
+        {
+            jumpQueued=false;
+            if(standing)virtualCrouched=false;
+        }
+
+        void EaseVirtualCrouch(float dt)
+        {
+            float amount=seated?.20f:.43f;
+            virtualCrouchOffset=Mathf.MoveTowards(virtualCrouchOffset,virtualCrouched?-amount:0,Mathf.Max(0,dt)*1.50f);
+        }
 
         Transform eyeOffset;
         TrackedPoseDriver headDriver;
@@ -138,7 +160,7 @@ namespace Freezer.Foundation
 
         void OriginChanged(XR.XRInputSubsystem subsystem)
         {
-            originKnown=false; roomHeadKnown=false; walkingVelocity=Vector3.zero;
+            originKnown=false; roomHeadKnown=false; walkingVelocity=Vector3.zero;ResetMovementActions();
             if(IsMainMenuOpen())menuNeedsPose=true;
         }
 
@@ -172,7 +194,8 @@ namespace Freezer.Foundation
                 if(IsMainMenuOpen())menuNeedsPose=true;
             }
             rawHeadHeight=rawHeight;
-            xrYOffset=floor?0:calibratedHeight-deviceReference;
+            EaseVirtualCrouch(Mathf.Min(Time.deltaTime,.055f));
+            xrYOffset=(floor?0:calibratedHeight-deviceReference)+virtualCrouchOffset;
             eyeOffset.localPosition=Vector3.up*xrYOffset;
         }
 
@@ -266,6 +289,11 @@ namespace Freezer.Foundation
 
         void StepWalking(Vector2 move,float speed,float dt)
         {
+            if(!hardwareXR){
+                EaseVirtualCrouch(dt);
+                eyeOffset.localPosition=Vector3.up*virtualCrouchOffset;
+            }
+            bool wantsJump=jumpQueued;jumpQueued=false;
             var local=HeadInRig;
             float height=Mathf.Clamp(local.y-.07f,Mathf.Max(.65f,walker.radius*2f+.03f),1.97f);
             if(Mathf.Abs(walker.height-height)>.003f)walker.height=height;
@@ -282,14 +310,20 @@ namespace Freezer.Foundation
             }
             var heading=Facing(eyes.rotation);
             var side=Vector3.Cross(Vector3.up,heading);
-            verticalVelocity=walker.isGrounded?-.6f:Mathf.Max(-8f,verticalVelocity-12f*dt);
+            bool onGround=walker.isGrounded;
+            verticalVelocity=onGround && verticalVelocity<=0?-.60f:Mathf.Max(-8f,verticalVelocity-12f*dt);
+            if(wantsJump && onGround && !virtualCrouched &&
+               (!hardwareXR || local.y>=calibratedHeight-(seated?.11f:.24f)))verticalVelocity=WorkshopJumpSpeed;
+            var step=onGround && verticalVelocity<=0 && !virtualCrouched?.22f:0f;
+            if(Mathf.Abs(walker.stepOffset-step)>.001f)walker.stepOffset=step;
             var target=Vector3.ClampMagnitude(heading*move.y+side*move.x,1f)*speed;
             // Ease speed changes without moving or rotating the tracked headset pose.
             bool braking=Vector3.Dot(walkingVelocity,target-walkingVelocity)<0;
             float rate=braking?8.4f:4.2f;
             walkingVelocity=Vector3.MoveTowards(walkingVelocity,target,dt*rate);
             var hit=walker.Move((walkingVelocity+Vector3.up*verticalVelocity)*dt);
-            if((hit&CollisionFlags.Below)!=0)verticalVelocity=-.6f;
+            if(verticalVelocity<=0 && (hit&CollisionFlags.Below)!=0)verticalVelocity=-.6f;
+            if(verticalVelocity>0 && (hit&CollisionFlags.Above)!=0)verticalVelocity=0;
             if(walker.transform.position.y<-2.3f)TeleportTo(stand+Vector3.up*.08f);
         }
 
@@ -402,7 +436,7 @@ namespace Freezer.Foundation
             walker.enabled=false;
             walker.transform.position=destination-offset+Vector3.up*.045f;
             walker.enabled=true;
-            verticalVelocity=0; walkingVelocity=Vector3.zero; roomHeadKnown=false;
+            verticalVelocity=0; walkingVelocity=Vector3.zero; roomHeadKnown=false;ResetMovementActions();
         }
 
         bool TryMixerGrip(bool left,Transform anchor,RaycastHit? target)
@@ -429,6 +463,7 @@ namespace Freezer.Foundation
         {
             if(hardwareXR)
             {
+                if(TryGrabSeatedFastener(anchor,ref slot))return;
                 int count=Physics.OverlapSphereNonAlloc(anchor.position,.14f,nearGrabColliders,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
                 float closest=float.PositiveInfinity;
                 SiteObject result=null;
@@ -437,7 +472,10 @@ namespace Freezer.Foundation
                     var c=nearGrabColliders[i];
                     var o=c.GetComponentInParent<SiteObject>();
                     if(!CanGrab(o))continue;
-                    float d=(c.ClosestPoint(anchor.position)-anchor.position).sqrMagnitude;
+                    bool useGrip=o.IsTool && o.HasGripLocal;
+                    Vector3 contact=useGrip?o.transform.TransformPoint(o.GripLocal):c.ClosestPoint(anchor.position);
+                    float d=(contact-anchor.position).sqrMagnitude;
+                    if(useGrip && d>.15f*.15f)continue;
                     if(d<closest){result=o;closest=d;}
                 }
                 // XR grip is a physical hand grab; a distant pointer must not pull a tool through the room.

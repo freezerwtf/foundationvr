@@ -148,7 +148,11 @@ namespace Freezer.Foundation
             if(!stock || !stock.AggregateFill)return;
             stock.AggregateFill.gameObject.SetActive(stock.SupplyUnits>0);
             var collider=stock.GetComponent<BoxCollider>();
-            if(collider)stock.AggregateFill.localPosition=collider.center+Vector3.up*collider.size.y*(stock.SupplyUnits==2?.23f:-.09f);
+            if(collider){
+                bool full=stock.SupplyUnits==2;
+                stock.AggregateFill.localPosition=collider.center+Vector3.up*collider.size.y*(full?.32f:-.02f);
+                stock.AggregateFill.localScale=new Vector3(collider.size.x*(full?.81f:.72f),.045f,collider.size.z*(full?.85f:.76f));
+            }
             if(stock.Body)stock.Body.mass=2f+3f*stock.SupplyUnits;
             stock.InspectionLabel=stock.SupplyUnits>0?"Gravel bucket | "+stock.SupplyUnits+" measures":"Empty gravel bucket";
         }
@@ -237,7 +241,7 @@ namespace Freezer.Foundation
             var blade=tool?tool.GetComponent<BoxCollider>():null;
             if(!blade){trowelTarget=null;trowelScooping=false;return;}
             var tip=tool.transform.TransformPoint(blade.center+Vector3.forward*(blade.size.z*.35f));
-            if(hardwareXR && TransferPlaster(tool,tip)){trowelTarget=null;return;}
+
             if(TransferTrowelLoad(tool,tip)){trowelTarget=null;return;}
             PouredFooting target=null;Vector3 local=default;
             foreach(var footing in curingFootings){

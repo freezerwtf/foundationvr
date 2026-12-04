@@ -1,0 +1,16 @@
+newmtl Stainless
+Kd .62 .64 .67
+Ks .50 .50 .50
+Ns 78
+newmtl BrushedSteel
+Kd .38 .40 .43
+Ks .34 .34 .34
+Ns 51
+newmtl BlueGrip
+Kd .042 .22 .31
+Ks .20 .20 .20
+Ns 22
+newmtl GripDark
+Kd .035 .065 .081
+Ks .10 .10 .10
+Ns 13

@@ -26,7 +26,14 @@ namespace Freezer.Foundation
             renderer.lightProbeUsage=LightProbeUsage.Off;
         }
 
-        public void Add(Vector3 point)
+        public void Rebuild(IEnumerable<Vector3> points)
+        {
+            vertices.Clear();indices.Clear();normals.Clear();
+            foreach(var point in points)Append(point);
+            Upload();
+        }
+        public void Add(Vector3 point){Append(point);Upload();}
+        void Append(Vector3 point)
         {
             var half=size*.5f;
             var dx=Mathf.Abs(Mathf.Abs(point.x)-half.x);
@@ -46,6 +53,9 @@ namespace Freezer.Foundation
             indices.Add(k+2);indices.Add(k+1);indices.Add(k);
             indices.Add(k+3);indices.Add(k+2);indices.Add(k);
             for(int i=0;i<4;i++)normals.Add(normal);
+        }
+        void Upload()
+        {
             mesh.Clear();
             mesh.SetVertices(vertices);mesh.SetTriangles(indices,0);
             mesh.SetNormals(normals);

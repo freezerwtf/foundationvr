@@ -149,7 +149,7 @@ namespace Freezer.Foundation
             nail.transform.position=marked.transform.TransformPoint(new Vector3(0,.0843f,0));
             Require(TrySeatHeldNail(ref held) && !held && placedNails.ContainsKey(nailId),"Nail did not seat on marked timber");
             var seated=placedNails[nailId];var hammerTool=tools.Single(t=>t.Tool==ToolKind.Hammer);hammerTool.gameObject.SetActive(true);Take(hammerTool,ref held);
-            var hammerBox=hammerTool.GetComponent<BoxCollider>();var hammerOffset=hammerBox.center+Vector3.up*(hammerBox.size.y*.43f);
+            var hammerBox=hammerTool.GetComponent<BoxCollider>();var hammerOffset=hammerTool.transform.Find("FoundationHammerFace")?.localPosition ?? (hammerBox.center+Vector3.up*(hammerBox.size.y*.43f));
             void HammerHead(Vector3 point){hammerTool.transform.SetPositionAndRotation(point-hammerOffset,Quaternion.identity);}
             void HammerStrike(){var axis=seated.Board.transform.TransformDirection(seated.LocalNormal).normalized;var head=seated.Nail.transform.position+axis*(seated.Nail.Extents.y*.5f);hammerHeadKnown=false;nextHammerStrike=0;HammerHead(head+axis*.09f);UpdatePhysicalNails(held,null);HammerHead(head+axis*.02f);UpdatePhysicalNails(held,null);}
             var headPos=seated.Nail.transform.position+Vector3.up*(seated.Nail.Extents.y*.5f);HammerHead(headPos+Vector3.right);hammerHeadKnown=false;UpdatePhysicalNails(held,null);UpdatePhysicalNails(held,null);
@@ -160,7 +160,7 @@ namespace Freezer.Foundation
             HammerStrike();Require(seated.Strikes==1 && joints.Count==0,"First strike created a phantom joint");
             Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false),"Partial nail save/load failed");
             Require(placedNails.TryGetValue(nailId,out seated) && seated.Board.Id==boardId && seated.Strikes==1,"Partial nail identity or depth was not restored");
-            hammerTool=tools.Single(t=>t.Tool==ToolKind.Hammer);Take(hammerTool,ref held);hammerBox=hammerTool.GetComponent<BoxCollider>();hammerOffset=hammerBox.center+Vector3.up*(hammerBox.size.y*.43f);
+            hammerTool=tools.Single(t=>t.Tool==ToolKind.Hammer);Take(hammerTool,ref held);hammerBox=hammerTool.GetComponent<BoxCollider>();hammerOffset=hammerTool.transform.Find("FoundationHammerFace")?.localPosition ?? (hammerBox.center+Vector3.up*(hammerBox.size.y*.43f));
             HammerStrike();Require(seated.Strikes==2 && joints.Count==0,"Second strike created a premature joint");
             HammerStrike();Require(seated.Strikes==3 && joints.Count==1,"Physical hammer strikes failed to fasten touching boards");
             Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && placedNails[nailId].Strikes==3 && joints.Count==1,"Completed nail did not survive save/load");
@@ -175,6 +175,20 @@ namespace Freezer.Foundation
             Take(looseA,ref held);
             Require(held==looseA && !CanGrab(looseB) && joints.Count==1,"Both hands could fight over one joint, or the fastener disconnected");
             Release(ref held);
+            var clawHammer=tools.Single(t=>t.Tool==ToolKind.Hammer);
+            var realClaw=clawHammer.transform.Find("FoundationHammerClaw");
+            Require(realClaw,"Imported claw hammer has no claw contact point");
+            var nailToPull=placedNails[nailId];var pullHead=FastenerHead(nailToPull);
+            var clawRotation=Quaternion.Euler(90,0,0);
+            void PoseClaw(float lift)=>clawHammer.transform.SetPositionAndRotation(
+                pullHead+Vector3.up*lift-clawRotation*realClaw.localPosition,clawRotation);
+            clawTool=null;
+            PoseClaw(.025f);UpdateClaw(clawHammer);
+            PoseClaw(.006f);UpdateClaw(clawHammer);
+            Require(clawNail==nailToPull,"Claw did not hook the driven nail");
+            PoseClaw(.046f);UpdateClaw(clawHammer);
+            Require(!placedNails.ContainsKey(nailId) && joints.Count==0 && !nailToPull.Nail.Body.isKinematic,
+                "Pulling the claw did not free the nail and separate the boards");
             ResetWorkshop();Physics.SyncTransforms();
             var spade=tools.Single(t=>t.Tool==ToolKind.Shovel);spade.gameObject.SetActive(true);Take(spade,ref held);
             var spadeBox=spade.GetComponent<BoxCollider>();var spadeEdge=spadeBox.center-Vector3.up*(spadeBox.size.y*.48f);
@@ -238,6 +252,15 @@ namespace Freezer.Foundation
             var screwId=screw.Id;Take(screw,ref held);
             Require(TrySeatHeldNail(ref held) && placedNails.TryGetValue(screwId,out _) &&
                     Vector3.Distance(placedNails[screwId].LocalPoint,center)<.004f,"Screw did not seat at the pencil circle centre");
+            Require(CanGrab(screw),"Undriven pencil-circle screw could not be recovered");
+            Take(screw,ref held);
+            Require(held==screw && !placedNails.ContainsKey(screwId) && !TrySeatHeldNail(ref held),
+                "A recovered screw immediately snapped back onto the pencil circle");
+            var oldScrewPose=screw.transform.position;
+            screw.transform.position+=Vector3.up*.18f;
+            Require(!TrySeatHeldNail(ref held) && held==screw,"Loose screw did not leave its previous seat");
+            screw.transform.position=oldScrewPose;
+            Require(TrySeatHeldNail(ref held) && !held,"A recovered screw could not be seated again");
             var seatedScrew=placedNails[screwId];
             var driver=tools.Single(t=>t.Tool==ToolKind.Drill);driver.gameObject.SetActive(true);Take(driver,ref held);
             var driverBox=driver.GetComponent<BoxCollider>();var driverOffset=driver.WorkingTip?driver.WorkingTip.localPosition:driverBox.center+Vector3.forward*driverBox.size.z*.5f;
@@ -245,7 +268,17 @@ namespace Freezer.Foundation
                 var angle=Quaternion.LookRotation(facing?Vector3.down:Vector3.forward,facing?Vector3.forward:Vector3.up);
                 driver.transform.SetPositionAndRotation(seatedScrew.Nail.transform.position+Vector3.up*(screwSize.y*.5f+.003f)-angle*driverOffset,angle);
             }
-            LineUpDriver();UpdatePhysicalScrews(driver,true,.05f);
+            LineUpDriver();
+            var detentRotation=driver.transform.rotation;
+            var detentPosition=driver.transform.position+Vector3.up*.02f;
+            ApplyDrillSeatAssist(driver,ref detentPosition,ref detentRotation);
+            Require((detentPosition+detentRotation*driverOffset-FastenerHead(seatedScrew)).sqrMagnitude<.005f*.005f,
+                "Approaching drill did not seat on the screw head");
+            var withdrawal=driver.transform.position+Vector3.up*.12f;
+            var freePosition=withdrawal;
+            ApplyDrillSeatAssist(driver,ref freePosition,ref detentRotation);
+            Require(freePosition==withdrawal,"Pulling the drill away left it magnetically stuck");
+            UpdatePhysicalScrews(driver,true,.05f);
             Require(seatedScrew.DriveProgress==0,"Screw drove without backing");
             Spawn(StockKind.Timber,new Vector3(1,.055f,.20f),new Vector3(-5,.945f,-4),Quaternion.identity);Physics.SyncTransforms();
             LineUpDriver(false);UpdatePhysicalScrews(driver,true,.05f);
@@ -349,7 +382,7 @@ namespace Freezer.Foundation
             Require(!CrewTools.Contains("Cut") && !ApplyCrewEdit(new Packet{tool="Cut",point=oldCutPoint}) && pieces.Count==1,"Remote click-to-cut bypass survived");
             var saw=tools.Single(t=>t.Tool==ToolKind.HandSaw);Take(saw,ref held);saw.transform.rotation=Quaternion.Euler(0,90,0);
             var sawBlade=saw.GetComponent<BoxCollider>();
-            void PositionSaw(float z){saw.transform.position=board.transform.position-saw.transform.rotation*sawBlade.center+Vector3.forward*z;}
+            void PositionSaw(float z){saw.transform.position=board.transform.TransformPoint(Vector3.up*(board.Extents.y*.5f))-saw.transform.rotation*FittedSawGeometry(saw,sawBlade).EdgeMid+Vector3.forward*z;}
             PositionSaw(1);for(int i=0;i<8;i++)UpdatePhysicalSaw(saw);Require(pieces.Count==1,"Distant saw cut the board");
             PositionSaw(0);for(int i=0;i<8;i++)UpdatePhysicalSaw(saw);Require(pieces.Count==1,"Stationary saw cut the board");
             var boardCollider=board.GetComponentInChildren<Collider>();

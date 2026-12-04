@@ -26,7 +26,7 @@ namespace Freezer.Foundation
             public WorldData world;
             public Movable[] motion;
             public MixerPoseData mixer;
-            public float heading;
+            public float heading,avatarEyeHeight,avatarCalibratedHeight; public bool avatarSeated;
         }
         [Serializable] sealed class Movable {public string id;public Vector3 p;public Quaternion q;}
         TcpListener listener;
@@ -300,7 +300,7 @@ namespace Freezer.Foundation
             if(CrewTime<nextPose)return;
             nextPose=CrewTime+.10f;
             Send(new Packet{kind="pose",badge=badgeIndex,head=eyes.position,rotation=eyes.rotation,left=leftTracked,right=rightTracked,
-                lh=leftAnchor.position,rh=rightAnchor.position});
+                lh=leftAnchor.position,rh=rightAnchor.position,avatarEyeHeight=Mathf.Clamp(HeadInRig.y,.30f,2.7f),avatarCalibratedHeight=calibratedHeight,avatarSeated=seated});
         }
 
         static bool CanAcceptCrewPlacement(bool hosting,bool signedIn,bool editor,bool pose,bool rightTracked,
@@ -403,7 +403,7 @@ namespace Freezer.Foundation
                     replica[p.Id]=old;old.Body.isKinematic=true;
                 }
                 if(old!=held && old!=leftHeld)old.transform.SetPositionAndRotation(p.Position,p.Rotation);old.WasCut=p.WasCut;
-                old.SupplyUnits=p.SupplyUnits;RefreshAggregateFill(old);old.PaintColour=p.PaintColour;RefreshPaintPot(old);RestorePaint(old,p.Paint);RestoreIncisions(old,p.Incisions);
+                old.SupplyUnits=p.SupplyUnits;old.MortarUnits=p.MortarUnits;RefreshMortarBucket(old);RefreshBrickMortar(old);RefreshAggregateFill(old);old.PaintColour=p.PaintColour;RefreshPaintPot(old);RestorePaint(old,p.Paint);RestoreIncisions(old,p.Incisions);
                 if(p.DrywallScored && !old.DrywallScored)SetDrywallScore(old,p.DrywallScoreX);
                 for(int i=old.Marks.Count;i<p.Marks.Count;i++)AddMark(old,p.Marks[i]);
             }
@@ -415,7 +415,7 @@ namespace Freezer.Foundation
             bool depositBeforeKnownCut=w.SoilDeposits!=null && incomingDeposits>soilDeposits.Count &&
                 w.SoilDeposits[soilDeposits.Count].AfterExcavations<digs.Count;
             if(digs.Count>w.Excavations.Count || !digs.SequenceEqual(w.Excavations.Take(digs.Count)) ||
-               !depositPrefix || depositBeforeKnownCut || (digs.Count>0 && legacyEarthworkCuts!=LegacyEarthworkCount(w))){
+               !depositPrefix || !SurveyEarthworkPrefixMatches(w) || depositBeforeKnownCut || (digs.Count>0 && legacyEarthworkCuts!=LegacyEarthworkCount(w))){
                 int res=soil.heightmapResolution;var h=new float[res,res];
                 for(int z=0;z<res;z++)for(int x=0;x<res;x++)h[z,x]=.5f;
                 soil.SetHeights(0,0,h);digs.Clear();ResetEarthwork();

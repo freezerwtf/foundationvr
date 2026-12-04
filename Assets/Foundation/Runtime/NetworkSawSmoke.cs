@@ -29,7 +29,7 @@ namespace Freezer.Foundation
             ReceiveSawCommand(Grab());Require(!peerSaw && CrewRejected>rejected,"Out-of-reach saw grant accepted");
             peerRackRight=saw.transform.position;peerRackPoseTime=CrewTime;ReceiveSawCommand(Grab());Require(peerSaw==saw,"Editor saw lease rejected");
             ReceiveSawCommand(Grab());Require(peerSaw==saw && pendingSawGrant==request,"Duplicate lease was not idempotent");
-            var center=saw.transform.TransformPoint(blade.center);
+            var edge=FittedSawGeometry(saw,blade).EdgeMid;var center=saw.transform.TransformPoint(edge);
             var board=Spawn(StockKind.Timber,new Vector3(1,.10f,.20f),center,Quaternion.identity);
             Physics.SyncTransforms();int seq=0;
             void Pose(Vector3 position,Quaternion rotation){
@@ -37,7 +37,7 @@ namespace Freezer.Foundation
                 ReceiveSawCommand(new Packet{kind="edit",tool="sawPose",code=request,epoch=crewEpoch,badge=++seq,point=position,rh=position,rotation=rotation});
             }
             var rotation=Quaternion.Euler(0,90,0);
-            Vector3 position=center-rotation*blade.center;
+            Vector3 position=center+Vector3.up*.05f-rotation*edge;
             for(int i=0;i<8;i++)Pose(position,rotation);
             Require(pieces.Count==1,"Stationary saw cut timber");
             rejected=CrewRejected;
@@ -48,7 +48,7 @@ namespace Freezer.Foundation
             Require(CrewRejected>rejected && pieces.Count==1,"Out-of-reach blade accepted");
             // Rotate the host-owned tool outside of a stroke to model a new grip.
             saw.transform.rotation=Quaternion.identity;peerSawProgress.Reset();
-            for(int i=0;i<8;i++)Pose(center-Quaternion.identity*blade.center+Vector3.forward*(i%2==0?.08f:-.08f),Quaternion.identity);
+            for(int i=0;i<8;i++)Pose(center+Vector3.up*.05f-edge+Vector3.forward*(i%2==0?.08f:-.08f),Quaternion.identity);
             Require(pieces.Count==1,"Lengthwise blade cut timber");
             saw.transform.SetPositionAndRotation(position,rotation);peerSawProgress.Reset();
             for(int i=0;i<8;i++)Pose(position+Vector3.forward*(i%2==0?.08f:-.08f),rotation);

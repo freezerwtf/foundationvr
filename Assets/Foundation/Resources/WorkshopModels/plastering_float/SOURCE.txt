@@ -1,0 +1,1 @@
+Original Foundation plastering float geometry authored for Freezer.wtf; not a download or a replica of a branded model. Rounded 280 x 135 mm plate, bridge handle and rubber grip. Local axes: +Y toward handle; +Z along plate. No third-party asset dependency.
