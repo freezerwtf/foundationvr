@@ -1,0 +1,6 @@
+Generic loft hatch ladder, aluminium tube, 9 rungs, 108 in ceiling by CadCraft, version 2.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+https://getcadcraft.com/library/item/generic-loft-hatch-ladder-aluminium-tube-9-rungs-108-in-ceiling
+https://getcadcraft.com/library/file/24562/item.json?dl=1
+Source cache SHA-256: 3cab689862ba286e2cbfe4f7e128a0f6e15d487b0b3cb6bfebd740ffd22d99c0
+Adaptations: Extracted metal ladder from room assembly, converted from millimetres and aligned upright. Runtime applies the selected size.

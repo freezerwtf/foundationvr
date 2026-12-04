@@ -7,7 +7,7 @@ namespace Freezer.Foundation
 {
     public sealed partial class FoundationWorld
     {
-        const int WorldSlotCount=10;
+        const int FreeWorldSlotCount=10, WorldSlotCount=30;
         const int WorldNameLimit=24;
         const float WorldAutosaveInterval=120f;
         const int LoadSlotsPage=20, SaveSlotsPage=22, NameSavePage=23, OverwritePage=24,
@@ -49,6 +49,7 @@ namespace Freezer.Foundation
 
         void ArmWorldAutosave(int slot,string name,string identity)
         {
+            if(!CanWriteWorldSlot(slot))return;
             autosaveSlot=slot;autosaveName=name;autosaveIdentity=identity;
             nextWorldAutosave=Time.unscaledTime+WorldAutosaveInterval;
         }
@@ -67,6 +68,9 @@ namespace Freezer.Foundation
         void TickWorldAutosave()
         {
             if(atTitle || CrewGuest || (IsMainMenuOpen() && !SpawnPaletteOpen) || autosaveSlot<0 || Time.unscaledTime<nextWorldAutosave)return;
+            if(!CanWriteWorldSlot(autosaveSlot)){
+                ClearWorldAutosave();Tell("This Plus slot is read-only. Your save is kept.");return;
+            }
             // Never recreate or replace a slot that changed outside this world session.
             if(PeekWorldSlot(autosaveSlot)?.SaveIdentity!=autosaveIdentity){
                 ClearWorldAutosave();Tell("Autosave stopped: the selected slot changed.");return;
@@ -81,6 +85,7 @@ namespace Freezer.Foundation
             if(saving && (atTitle || CrewGuest))return;
             if(saving && !IsMainMenuOpen())ToggleMenuUI();
             if(saving && SpawnPaletteOpen){CloseSpawnPalette();ToggleMenuUI();}
+            ResetPlusSlotView();
             enableAutosaveOnSave=autosave;
             menuTab=saving?(autosave?AutosaveSlotsPage:SaveSlotsPage):LoadSlotsPage;
             DrawMenuPage();
@@ -95,6 +100,7 @@ namespace Freezer.Foundation
             restoredBackup=false;
             ResetWorkshop();
             EnterSavedOrNewWorld();
+            OnNewWorldPlusQuick();
         }
 
         void OpenTitleSlot(int slot,bool backup=false)
@@ -110,6 +116,7 @@ namespace Freezer.Foundation
             orderAccepted=false;showOrderInField=false;tutorialPaused=true;
             TeleportTo(new Vector3(0,.10f,-3.8f));
             atTitle=false;ShowTitleScene(false);CloseMenuUI();noticeUntil=0;
+            QueueAutomaticRelay();
         }
 
         void GoToPausePage(){menuTab=0;DrawMenuPage();}
@@ -132,7 +139,7 @@ namespace Freezer.Foundation
                     UiButton(menuPage,"SAVE FIRST",261,280,225,54,()=>OpenSlotPage(true),display:"Save first");
                     UiButton(menuPage,"LEAVE WORLD",500,280,268,54,ReturnToTitle,display:"Leave without saving");
                     return true;
-                default:return false;
+                default:return DrawPlusSavePage();
             }
         }
 
@@ -144,29 +151,11 @@ namespace Freezer.Foundation
             Fill(menuPage,"Rule",26,75,748,2,UiLine);
         }
 
-        void DrawSlotList(bool saving)
-        {
-            bool auto=saving && menuTab==AutosaveSlotsPage;
-            DrawSaveHeader(auto?"Choose autosave slot":saving?"Save world":"Load world",auto?DrawAutosavePage:GoToPausePage);
-            for(int i=0;i<WorldSlotCount;i++){
-                int slot=i;int x=26+(i/5)*380,y=94+(i%5)*60;
-                string path=SlotPath(slot);
-                bool exists=File.Exists(path), backup=File.Exists(path+".bak");
-                string name=CleanWorldName(PeekWorldSlot(slot)?.DisplayName);
-                if(name.Length==0)name=exists?"World "+(slot+1):backup?"Backup only":"Empty";
-                if(autosaveSlot==slot && !atTitle)name+=" (Auto)";
-                if(saving || exists)
-                    UiButton(menuPage,"SLOT "+(slot+1),x,y,!saving&&backup?252:365,50,
-                        ()=>{if(saving)NameWorldInSlot(slot);else OpenTitleSlot(slot);},display:(slot+1)+". "+name);
-                else Label(menuPage,"Empty slot",(slot+1)+". "+name,x+10,y,240,50,20,UiMute);
-                if(!saving && backup)
-                    UiButton(menuPage,"BACKUP "+(slot+1),x+261,y,104,50,()=>OpenTitleSlot(slot,true),compact:true,display:"Backup");
-            }
-            Label(menuPage,"Slot help",auto?"Autosaves every 2 minutes into the slot you choose.":saving?"Saving only writes to the slot you choose.":"Choose a saved world to continue.",26,397,748,28,17,UiMute);
-        }
+        void DrawSlotList(bool saving)=>DrawPagedWorldSlots(saving);
 
         void NameWorldInSlot(int slot)
         {
+            if(!CanWriteWorldSlot(slot)){AlertMenu("This Plus slot is read-only.");return;}
             pendingWorldSlot=slot;
             pendingWorldName=worldSaveName.Length>0?worldSaveName:CleanWorldName(PeekWorldSlot(slot)?.DisplayName);
             lowercaseSaveKeys=false;
@@ -204,6 +193,7 @@ namespace Freezer.Foundation
 
         void ReviewWorldSave()
         {
+            if(!CanWriteWorldSlot(pendingWorldSlot)){AlertMenu("This Plus slot is read-only.");return;}
             pendingWorldName=CleanWorldName(pendingWorldName);
             if(pendingWorldName.Length==0){AlertMenu("Enter a world name first.");return;}
             var path=SlotPath(pendingWorldSlot);
@@ -226,8 +216,9 @@ namespace Freezer.Foundation
             var name=CleanWorldName(pendingWorldName);
             if(name.Length==0)return;
             int slot=pendingWorldSlot;
+            if(!CanWriteWorldSlot(slot)){AlertMenu("This Plus slot is read-only.");return;}
             bool isAutoTarget=slot==autosaveSlot;
-            string identity=isAutoTarget?autosaveIdentity:Guid.NewGuid().ToString("N");
+            string identity=isAutoTarget?autosaveIdentity:IdentityForManualSave(slot,workshopSlot,worldSaveIdentity,PeekWorldSlot(slot)?.SaveIdentity);
             if(!WriteWorkshopSlot(slot,name,identity,true)){AlertMenu(notice);return;}
             worldSaveName=name;worldSaveIdentity=identity;SelectSlot(slot);restoredBackup=false;
             if(enableAutosaveOnSave && autosaveSlot>=0 && !isAutoTarget && saveDirectory==null)

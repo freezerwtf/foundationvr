@@ -182,7 +182,7 @@ namespace Freezer.Foundation
         void RefreshUiHud()
         {
             if (!uiHudText || !hudVisibility) return;
-            hudVisibility.alpha = menuShowHud && !IsMainMenuOpen() && statusText.Length > 0 ? 1f : 0f;
+            hudVisibility.alpha = (menuShowHud || workshopPracticeActive) && !IsMainMenuOpen() && statusText.Length > 0 ? 1f : 0f;
             if (uiHudText.text != statusText) uiHudText.text = statusText;
         }
 
@@ -232,6 +232,12 @@ namespace Freezer.Foundation
             docketStatus=null;
             menuBottom.gameObject.SetActive(false);
             if(DrawWorldSavePage())return;
+            if(menuTab==UpdateHistoryPage){DrawUpdateHistory();return;}
+            if(menuTab==WorkshopTutorialPage){DrawWorkshopTutorial();return;}
+            if(menuTab==BugReportMenuPage){DrawBugReportPage();return;}
+            if(menuTab==FoundationShopPage){DrawFoundationShop();return;}
+            if(menuTab==WorkshopUtilityPage){DrawWorkshopUtilities();return;}
+            if(menuTab==BlueprintLibraryPage){DrawBlueprintLibrary();return;}
 
             if(menuTab==21){DrawMaterials();return;}
             if(menuTab==0){if(atTitle)DrawTitle();else DrawPause();return;}
@@ -247,11 +253,13 @@ namespace Freezer.Foundation
             string heading=menuTab==3?"Settings":menuTab==2?"Hand gestures":"Field guide";
             Label(menuPage,"Page heading",heading,27,20,548,58,37,UiCream,FontStyle.Bold);
             UiButton(menuPage,"CLOSE",652,26,118,44,CloseMenuUI,display:"Put away");
-            var sections=new[]{"PLAY","FIELD GUIDE","GESTURES","OPTIONS","HEIGHT"};
-            var names=new[]{"Shift book","Field guide","Hand gestures","Settings","Height"};
+            var sections=new[]{"FIELD GUIDE","GESTURES","OPTIONS","HEIGHT"};
+            var names=new[]{"Tutorial","Hand gestures","Settings","Height"};
             for(int i=0;i<sections.Length;i++){
-                int selected=i;
-                UiButton(menuPage,sections[i],26+i*151,102,141,53,()=>{menuTab=selected;DrawMenuPage();},i==menuTab,display:names[i]);
+                int selected=i+1;
+                UiButton(menuPage,sections[i],26+i*189,102,177,53,()=>{
+                    if(selected==1){OpenWorkshopTutorial();return;}menuTab=selected;DrawMenuPage();
+                },selected==menuTab,display:names[i]);
             }
             Fill(menuPage,"Page rule",27,183,746,1,UiLine);
             switch(menuTab){
@@ -575,7 +583,8 @@ namespace Freezer.Foundation
             frame.gameObject.layer=5; // built-in UI layer; Aim still sees the collider.
             var tint=primary ? (Color)UiGold : (Color)UiRaised;
             var over=primary ? (Color)UiBright : (Color)new Color32(65,79,80,255);
-            var plate=Fill(frame,"Button plate",0,0,w,h,tint);
+            Fill(frame,"Button border",0,0,w,h,primary?(Color)UiGold:UiLine);
+            var plate=Fill(frame,"Button plate",1,1,Mathf.Max(1,w-2),Mathf.Max(1,h-2),tint);
             string face=display??(caption==caption.ToUpperInvariant() && caption.Length>1
                 ? char.ToUpperInvariant(caption[0])+caption.Substring(1).ToLowerInvariant():caption);
             Label(frame,"Button caption",face,7,1,w-14,h-2,compact?15:18,

@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Freezer.Foundation
 {
-    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood, AngleBracket }
-    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush, BrickTrowel, PlasteringFloat, Eraser }
+    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood, AngleBracket, CinderBlock, MetalPipe, Ladder, Hinge }
+    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush, BrickTrowel, PlasteringFloat, Eraser, MeasuringTape, AngleGrinder }
     public sealed class SiteObject : MonoBehaviour
     {
         public Rigidbody Body;
@@ -25,6 +25,8 @@ namespace Freezer.Foundation
         public Vector3 ScrewdriverTip,ScrewdriverAxis;
         public Transform WorkingTip, MortarVisual;
         public bool HasGripLocal; public Vector3 GripLocal;
+        [NonSerialized] public bool HasFreeGrabPoint, BuriedByEarthwork;
+        [NonSerialized] public Vector3 FreeGrabLocal;
         public Transform AggregateFill,PaintFill;
         public int PaintColour,PaintCharge;
         public Mesh PaintMesh,IncisionMesh;
@@ -59,13 +61,16 @@ namespace Freezer.Foundation
         public List<NailData> Nails = new();
         public List<PieceData> Pieces = new();
         public List<JointData> Joints = new();
+        public List<WorkshopHingeSave> Hinges = new();
         public List<SurveyLineData> SurveyLines = new();
         public List<Vector3> Excavations = new();
         public List<SoilDepositData> SoilDeposits;
-        public int EarthworkVersion, SoilLegacyCuts;
+        public int EarthworkVersion, SoilLegacyCuts, SmallSoilScoopsFromPlusOne;
         public float ShovelLoad;
-        public int ShovelScoops;
+        public int ShovelScoops, ShovelGravelScoops;
         public List<SurveyCutData> SurveyCuts;
+        public List<string> BuriedPieceIds;
+        public List<ToolKind> BuriedToolKinds;
     }
     [Serializable] public struct SoilDepositData
     {
@@ -94,5 +99,7 @@ namespace Freezer.Foundation
     [Serializable] public sealed class JointData
     {
         public string A, B;
+        public bool HasWeld;
+        public Vector3 WeldPoint,WeldAlong;
     }
 }

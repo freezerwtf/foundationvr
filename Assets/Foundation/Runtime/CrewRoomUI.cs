@@ -16,6 +16,8 @@ namespace Freezer.Foundation
 
         Transform remoteWorkerRoot;
         RiggedWorkshopBody remoteWorker;
+        Renderer remoteJacket;
+        MaterialPropertyBlock remoteJacketTint;
 
         void ApplyPeerPose(Packet p)
 
@@ -48,10 +50,26 @@ namespace Freezer.Foundation
 
             if(p.badge<0 || p.badge>=Callsigns.Length)throw new InvalidDataException();
 
-            string label=Callsigns[p.badge]+"  /  "+(!Hosting?"Admin":crewEditor?"Editor":"Viewer");
+            string label=(string.IsNullOrEmpty(remotePlayerName)?Callsigns[p.badge]:RemoteCrewLabel)+"  /  "+(!Hosting?"Admin":crewEditor?"Editor":"Viewer");
 
             if(crewTag.text!=label)crewTag.text=label;
 
+        }
+
+        void ApplyRemoteCrewClothes()
+        {
+            remoteWorker?.SetClothingColours(CrewColours[remoteShirt],CrewColours[remotePants]);
+            if(remoteWorker!=null || !remoteJacket)return;
+            remoteJacketTint??=new MaterialPropertyBlock();
+            remoteJacketTint.SetColor("_Color",remoteShirt==0?red.color:CrewColours[remoteShirt]);
+            remoteJacket.SetPropertyBlock(remoteJacketTint);
+        }
+
+        void DestroyPeerAvatar()
+        {
+            remoteWorker?.ReleaseVisualResources();remoteWorker=null;remoteJacket=null;
+            if(remoteBody){remoteBody.SetActive(false);Destroy(remoteBody);}
+            remoteBody=null;
         }
 
         void PlaceHand(Transform hand,bool tracked,Vector3 point)
@@ -98,9 +116,11 @@ namespace Freezer.Foundation
 
             remoteRight=Part("Right glove",PrimitiveType.Sphere,Vector3.zero,new Vector3(.10f,.12f,.11f),dark);
 
+            remoteJacket=jacket.GetComponent<Renderer>();
             remoteWorkerRoot=new GameObject("Remote worker floor reference").transform;
             remoteWorkerRoot.SetParent(remoteBody.transform,false);
             remoteWorker=RiggedWorkshopBody.TryCreate(remoteWorkerRoot,false);
+            ApplyRemoteCrewClothes();
             if(remoteWorker!=null){
                 foreach(var placeholder in new[]{remoteHead,jacket,remoteLeft,remoteRight})
                     placeholder.GetComponent<Renderer>().forceRenderingOff=true;
@@ -147,50 +167,77 @@ namespace Freezer.Foundation
 
         void DrawCrew()
         {
+            if(crewProfileOpen){DrawCrewProfile();return;}
             Fill(menuPage,"Online background",0,0,800,438,UiInk);
-            Label(menuPage,"Heading","Online workshop",25,18,560,55,36,UiCream,FontStyle.Bold);
+            Label(menuPage,"Heading",atTitle?"Join a world":"Players",25,18,560,55,36,UiCream,FontStyle.Bold);
             UiButton(menuPage,"BACK",650,24,120,43,()=>{menuTab=0;DrawMenuPage();},display:"Back");
             if(relay!=null && relayHost){
-                Label(menuPage,"Room code",string.IsNullOrEmpty(crewCode)?"Creating room...":"Join code  "+crewCode,27,100,740,48,23,UiCream);
-                Label(menuPage,"Status",authenticated?(crewEditor?"Guest - Editor":"Guest - Viewer"):"Waiting for a guest",27,157,700,38,20,UiMute);
+                Label(menuPage,"Room code",string.IsNullOrEmpty(crewCode)?"Creating room...":"Join code  "+crewCode,27,87,740,39,23,UiCream);
+                Label(menuPage,"You",LocalCrewLabel+"  /  Admin",27,130,740,41,21,UiCream);
+                Label(menuPage,"Status",authenticated?RemoteCrewLabel+(crewEditor?"  /  Editor":"  /  Viewer"):"Waiting for a player",27,177,740,40,20,UiMute);
                 if(authenticated){
-                    UiButton(menuPage,"CHANGE ROLE",27,211,215,45,ChangeCrewRole,display:crewEditor?"Make Viewer":"Make Editor");
-                    UiButton(menuPage,"KICK",255,211,170,45,()=>RelayModerate("kick"),display:"Kick");
-                    UiButton(menuPage,"BAN SESSION",438,211,220,45,()=>RelayModerate("ban"),display:"Revoke session");
+                    UiButton(menuPage,"CHANGE ROLE",27,221,215,45,ChangeCrewRole,display:crewEditor?"Make Viewer":"Make Editor");
+                    UiButton(menuPage,"KICK",255,221,170,45,()=>RelayModerate("kick"),display:"Kick");
+                    UiButton(menuPage,"BAN SESSION",438,221,220,45,()=>RelayModerate("ban"),display:"Ban player");
                 }
-                UiButton(menuPage,"ROTATE CODE",27,280,240,48,()=>RelayModerate("rotate"),display:"New join code");
-                UiButton(menuPage,"END SESSION",280,280,240,48,()=>CloseCrew(false),display:"End session");return;
+                UiButton(menuPage,"ROTATE CODE",27,283,240,48,RegenerateCrewJoinCode,display:"New join code");
+                if(CrewProtocol>=2)UiButton(menuPage,"PROFILE",280,283,240,48,OpenCrewProfile,display:"Player profile");
+#if FOUNDATION_CREW_TEST
+                if(CrewProtocol==1)UiButton(menuPage,"END SESSION",280,283,240,48,()=>CloseCrew(false),display:"End session");
+#endif
+                return;
             }
             if(CrewGuest){
-                Label(menuPage,"Guest status",authenticated?(crewEditor?"Connected as Editor":"Connected as Viewer"):"Connecting...",27,100,740,50,23,UiCream);
+                Label(menuPage,"Guest status",authenticated?LocalCrewLabel+(crewEditor?"  /  Editor":"  /  Viewer"):"Connecting...",27,82,740,43,23,UiCream);
+                if(!atTitle && authenticated)Label(menuPage,"Host status",RemoteCrewLabel+"  /  Admin",27,128,740,34,20,UiMute);
                 if(authenticated && crewEditor){
                     for(int i=0;i<CrewTools.Length;i++){
                         int index=i;
                         UiButton(menuPage,CrewTools[i],27+(i%5)*145,185+(i/5)*52,135,43,()=>{crewTool=index;CloseMenuUI();Tell("Crew tool: "+CrewTools[index]);},i==crewTool);
                     }
                 }
-                UiButton(menuPage,"LEAVE SESSION",27,333,250,50,()=>{relayToken="";CloseCrew(true);},display:"Leave session");return;
-            }
-            // Do not offer a working-looking online flow when no supported service exists.
-            // The test-only loopback endpoint remains available to the existing fixtures.
-            if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var endpoint) ||
-                !(endpoint.Scheme=="wss" || (endpoint.Scheme=="ws" && endpoint.IsLoopback)))
-            {
-                Label(menuPage,"Unavailable","Online multiplayer is unavailable in this build.",27,105,740,54,24,UiCream);
-                Label(menuPage,"Offline help","You can continue playing your worlds offline.",27,173,740,46,19,UiMute);
+                UiButton(menuPage,"LEAVE SESSION",27,325,250,50,()=>{
+                    relayToken="";
+                    if(atTitle){CloseCrew(true);DrawMenuPage();}else ReturnToTitle();
+                },display:atTitle?"Cancel connection":"Leave session");
+                if(!atTitle && CrewProtocol>=2)UiButton(menuPage,"PROFILE",290,325,245,50,OpenCrewProfile,display:"Player profile");
                 return;
             }
-            Label(menuPage,"Invite",typedCode.Length==0?"Enter the host's join code":typedCode,27,84,740,42,23,UiCream);
-            const string digits="0123456789ABCDEF";
-            for(int i=0;i<digits.Length;i++){
-                char digit=digits[i];
-                UiButton(menuPage,digit.ToString(),27+(i%4)*62,136+(i/4)*51,54,44,()=>{if(typedCode.Length<20)typedCode+=digit;DrawMenuPage();});
+            if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var endpoint) ||
+                !(endpoint.Scheme=="wss" || (endpoint.Scheme=="ws" && endpoint.IsLoopback))){
+                Label(menuPage,"Unavailable","Online multiplayer is unavailable in this build.",27,105,740,54,24,UiCream);
+                Label(menuPage,"Offline help","You can continue playing your worlds offline.",27,173,740,46,19,UiMute);return;
             }
-            UiButton(menuPage,"ERASE",290,136,195,44,()=>{if(typedCode.Length>0)typedCode=typedCode.Substring(0,typedCode.Length-1);DrawMenuPage();},display:"Erase");
-            UiButton(menuPage,"JOIN ONLINE",290,194,340,50,()=>{if(typedCode.Length==20)BeginRelay(false,typedCode);else {relayError="Enter the complete join code.";DrawMenuPage();}},true,display:"Join world");
-            if(!atTitle)UiButton(menuPage,"HOST ONLINE",290,256,340,50,()=>BeginRelay(true),display:"Host this world");
-            if(!string.IsNullOrEmpty(relayToken))UiButton(menuPage,"RECONNECT",290,316,340,44,()=>BeginRelay(lastRelayHost,relayCode,true),display:"Reconnect session");
-            if(!string.IsNullOrEmpty(relayError))Label(menuPage,"Connection error",relayError,290,365,460,52,16,UiMute);
+#if FOUNDATION_CREW_TEST
+            if(!atTitle && CrewProtocol==1)
+                UiButton(menuPage,"HOST ONLINE",290,256,340,50,()=>BeginRelay(true),display:"Host this world");
+#endif
+            if(!string.IsNullOrEmpty(relayToken) && (atTitle || lastRelayHost))
+                UiButton(menuPage,"RECONNECT",523,366,251,45,()=>BeginRelay(lastRelayHost,relayCode,true),display:"Reconnect session");
+            if(!atTitle){
+                if(!workshopPracticeActive){
+                    Label(menuPage,"Room status",CrewJoinCodeLabel,27,105,740,54,23,UiCream);
+                    if(CrewProtocol>=2)UiButton(menuPage,"PROFILE",27,185,245,48,OpenCrewProfile,display:"Player profile");
+                }
+                return;
+            }
+            bool legacy=CrewProtocol==1;
+            int length=legacy?20:6;
+            Label(menuPage,"Invite",typedCode.Length==0?(legacy?"Enter the older 20-character code":"Enter the 6-character join code"):typedCode,27,76,740,46,25,UiCream);
+            string alphabet=legacy?"0123456789ABCDEF":"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            for(int i=0;i<alphabet.Length;i++){
+                char character=alphabet[i];
+                UiButton(menuPage,character.ToString(),27+(i%8)*94,128+(i/8)*45,84,38,()=>{
+                    if(typedCode.Length<length)typedCode+=character;DrawMenuPage();
+                },compact:true);
+            }
+            UiButton(menuPage,"ERASE",27,316,150,40,()=>{if(typedCode.Length>0)typedCode=typedCode.Substring(0,typedCode.Length-1);DrawMenuPage();},display:"Erase");
+            UiButton(menuPage,"JOIN ONLINE",501,311,273,48,()=>{
+                if(typedCode.Length==length)BeginRelay(false,typedCode);
+                else {relayError="Enter the complete join code.";DrawMenuPage();}
+            },true,display:"Join world");
+            if(!string.IsNullOrEmpty(relayError))Label(menuPage,"Connection error",relayError,27,365,482,58,17,UiMute);
         }
+
     }
 }

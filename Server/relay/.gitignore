@@ -1,0 +1,5 @@
+node_modules/
+profiles.private.json
+profiles.private.json.*.tmp
+*.local.env
+*.log

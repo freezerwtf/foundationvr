@@ -48,46 +48,7 @@ namespace Freezer.Foundation
             var fieldMesh=new Mesh{name="Level grass around the dirt site"};
             fieldMesh.SetVertices(vertices);fieldMesh.SetUVs(0,uv);fieldMesh.SetTriangles(indices,0);
             fieldMesh.RecalculateNormals();fieldMesh.RecalculateBounds();fieldMesh.UploadMeshData(true);
-            var surround=OutdoorRender("Grass field beyond build area",fieldMesh,mat);
-
-            // Sparse low silhouettes sit at the far edge of the field. One small mesh,
-            // no objects to simulate, and no copied backdrop from a concept screenshot.
-            vertices.Clear();indices.Clear();
-            var standPoints=new[]{new Vector2(-63,-37),new Vector2(-68,-45),new Vector2(37,-77),
-                new Vector2(48,-77),new Vector2(57,-78),new Vector2(75,29),new Vector2(82,37),
-                new Vector2(-32,76),new Vector2(-40,77)};
-            var random=new System.Random(4837);
-            float Range(float min,float max)=>min+(float)random.NextDouble()*(max-min);
-            void Bough(Vector3 root,float size)
-            {
-                const int sides=7;
-                int n=vertices.Count;
-                vertices.Add(root+Vector3.up*(size*.72f));
-                for(int j=0;j<sides;j++)
-                {
-                    float angle=j*2*Mathf.PI/sides, span=size*Range(.58f,1.07f);
-                    vertices.Add(root+new Vector3(Mathf.Cos(angle)*span,Range(-.16f,.20f)*size,Mathf.Sin(angle)*span));
-                }
-                vertices.Add(root-Vector3.up*(size*.65f));
-                for(int j=0;j<sides;j++)
-                {
-                    int a=n+1+j,b=n+1+(j+1)%sides;
-                    indices.Add(n);indices.Add(b);indices.Add(a);
-                    indices.Add(n+1+sides);indices.Add(a);indices.Add(b);
-                }
-            }
-            foreach(var point in standPoints)
-            {
-                float size=Range(.83f,1.55f);
-                Bough(new Vector3(point.x,grade+size*.70f,point.y),size);
-                for(int i=0;i<4;i++)Bough(new Vector3(point.x+Range(-.8f,.8f)*size,
-                    grade+Range(.37f,.90f)*size,point.y+Range(-.6f,.6f)*size),size*Range(.37f,.67f));
-            }
-            var hedges=new Mesh{name="Distant field tree silhouettes"};
-            hedges.SetVertices(vertices);hedges.SetTriangles(indices,0);hedges.RecalculateNormals();
-            hedges.RecalculateBounds();hedges.UploadMeshData(true);
-            var tree=OutdoorRender("Far field tree groups",hedges,Mat(new Color32(63,91,63,255),.02f));
-            tree.transform.SetParent(surround.transform,false);
+            OutdoorRender("Grass field beyond build area",fieldMesh,mat);
         }
 
         static GameObject OutdoorRender(string label,Mesh mesh,Material material)

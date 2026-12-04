@@ -14,6 +14,8 @@ namespace Freezer.Foundation
         readonly Transform[] transforms; readonly Quaternion[] restRotation; readonly Vector3[] restPosition;
         readonly Vector3 modelScale; readonly float restEyeHeight; readonly bool localView;
         readonly GameObject instance;
+        readonly List<Mesh> ownedMeshes=new List<Mesh>();
+        Material clothBase,clothShirt,clothPants;
 
         RiggedWorkshopBody(Transform parent,GameObject prefab,bool limbsOnly)
         {
@@ -56,6 +58,9 @@ namespace Freezer.Foundation
             var tex=Resources.Load<Texture2D>("Body/RocketboxAlbedo");if(!tex)throw new InvalidOperationException("Body texture missing.");
             var material=new Material(Shader.Find("Standard")){name="Clothed worker",mainTexture=tex};material.SetFloat("_Glossiness",.12f);
             var normal=Resources.Load<Texture2D>("Body/RocketboxNormal");if(normal){material.SetTexture("_BumpMap",normal);material.SetFloat("_BumpScale",.6f);material.EnableKeyword("_NORMALMAP");}
+            clothBase=material;
+            clothShirt=new Material(material){name="Worker shirt finish"};
+            clothPants=new Material(material){name="Worker trousers finish"};
             int removedHead=0,removedLeft=0,removedRight=0,triangles=0,keptLimbs=0;
             foreach(var renderer in renderers){
                 var source=renderer.sharedMesh;if(!source || !source.isReadable)throw new InvalidOperationException("Body skin is not readable.");
@@ -85,7 +90,30 @@ namespace Freezer.Foundation
                            Part(w.boneIndex2,w.weight2)+Part(w.boneIndex3,w.weight3)>.56f;
                 }
                 var mesh=UnityEngine.Object.Instantiate(source);mesh.name=source.name+(localView?" first-person limbs":" remote body");
-                for(int sub=0;sub<mesh.subMeshCount;sub++){
+                ownedMeshes.Add(mesh);
+                int sourceSlots=mesh.subMeshCount;
+                List<int> shirtTriangles=new List<int>(), pantsTriangles=new List<int>();
+                int ClothingVertex(int vertex){
+                    var w=weights[vertex];
+                    int Kind(int index){
+                        if(index<0 || index>=bones.Length || excluded[index])return 0;
+                        var b=bones[index];if(!b)return 0;
+                        for(int side=0;side<2;side++){
+                            if(b==thigh[side] || (b.IsChildOf(thigh[side]) && b!=foot[side] && !b.IsChildOf(foot[side])))return 2;
+                            if(b==upperArm[side] || b==forearm[side] || (b.IsChildOf(upperArm[side]) && !b.IsChildOf(wrist[side])))return 1;
+                        }
+                        if(b==hips)return 2;
+                        return Normalize(b.name).IndexOf("Spine",StringComparison.OrdinalIgnoreCase)>=0?1:0;
+                    }
+                    int p0=Kind(w.boneIndex0),p1=Kind(w.boneIndex1),p2=Kind(w.boneIndex2),p3=Kind(w.boneIndex3);
+                    float Influence(int wanted)=>(p0==wanted?w.weight0:0)+(p1==wanted?w.weight1:0)+(p2==wanted?w.weight2:0)+(p3==wanted?w.weight3:0);
+                    if(Influence(2)>.5f)return 2;
+                    if(Influence(1)>.5f)return 1;
+                    return 0;
+                }
+                int[] colors=new int[source.vertexCount];
+                for(int i=0;i<colors.Length;i++)colors[i]=ClothingVertex(i);
+                for(int sub=0;sub<sourceSlots;sub++){
                     var input=source.GetTriangles(sub);triangles+=input.Length/3;var kept=new List<int>(input.Length);
                     var authoredMaterials=renderer.sharedMaterials;string materialName=sub<authoredMaterials.Length && authoredMaterials[sub]?authoredMaterials[sub].name:"";
                     if(localView && FacePart(materialName)){removedHead+=input.Length/3;mesh.SetTriangles(kept,sub,false);continue;}
@@ -95,11 +123,21 @@ namespace Freezer.Foundation
                         if(localView && g!=0){if(g==1)removedHead++;else if(g==2)removedLeft++;else removedRight++;continue;}
                         if(localView && !(IsLimb(input[i]) && IsLimb(input[i+1]) && IsLimb(input[i+2])))continue;
                         keptLimbs++;
-                        kept.Add(input[i]);kept.Add(input[i+1]);kept.Add(input[i+2]);
+                        var target=kept;
+                        if(g==0){
+                            int ga=colors[input[i]],gb=colors[input[i+1]],gc=colors[input[i+2]];
+                            int majority=ga==gb||ga==gc?ga:gb==gc?gb:0;
+                            if(majority==1)target=shirtTriangles;else if(majority==2)target=pantsTriangles;
+                        }
+                        target.Add(input[i]);target.Add(input[i+1]);target.Add(input[i+2]);
                     }
                     mesh.SetTriangles(kept,sub,false);
                 }
-                renderer.sharedMesh=mesh;var slots=renderer.sharedMaterials;for(int i=0;i<slots.Length;i++)slots[i]=material;renderer.sharedMaterials=slots;
+                var slots=new Material[sourceSlots+2];
+                for(int i=0;i<sourceSlots;i++)slots[i]=material;
+                mesh.subMeshCount=slots.Length;mesh.SetTriangles(shirtTriangles,sourceSlots,false);mesh.SetTriangles(pantsTriangles,sourceSlots+1,false);
+                slots[sourceSlots]=clothShirt;slots[sourceSlots+1]=clothPants;
+                renderer.sharedMesh=mesh;renderer.sharedMaterials=slots;
                 renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.updateWhenOffscreen=true;
             }
             if(triangles>16000 || keptLimbs<100 || (localView && (removedHead==0 || removedLeft==0 || removedRight==0)))
@@ -115,6 +153,24 @@ namespace Freezer.Foundation
             catch(Exception e){Debug.LogError("[Foundation] Worker body unavailable: "+e.Message);UnityEngine.Object.Destroy(staging);return null;}
         }
         public void SetVisible(bool visible){if(instance && instance.activeSelf!=visible)instance.SetActive(visible);}
+        public void SetClothingColours(Color shirt,Color pants)
+        {
+            if(clothShirt && clothShirt.color!=shirt)clothShirt.color=shirt;
+            if(clothPants && clothPants.color!=pants)clothPants.color=pants;
+        }
+        public void SetFoundationClothingFinishes(int shirt,int trousers)
+        {
+            FoundationFabric.Apply(clothShirt,clothBase,true,shirt);
+            FoundationFabric.Apply(clothPants,clothBase,false,trousers);
+        }
+        public void ReleaseVisualResources()
+        {
+            foreach(var mesh in ownedMeshes)if(mesh)UnityEngine.Object.Destroy(mesh);
+            ownedMeshes.Clear();
+            if(clothBase)UnityEngine.Object.Destroy(clothBase);
+            if(clothShirt)UnityEngine.Object.Destroy(clothShirt);
+            if(clothPants)UnityEngine.Object.Destroy(clothPants);
+        }
 #if FOUNDATION_CREW_TEST
         public Vector3 TestWrist(bool left)=>wrist[left?0:1].position;
 #endif

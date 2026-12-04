@@ -167,8 +167,6 @@ namespace Freezer.Foundation
         void OnDestroy()
         {
             CloseCrew(false);
-            if(titleBackdropCamera)Destroy(titleBackdropCamera.gameObject);
-            if(titleBackdropTexture){titleBackdropTexture.Release();Destroy(titleBackdropTexture);}
             if(inputSubsystem!=null)inputSubsystem.trackingOriginUpdated-=OriginChanged;
         }
 
@@ -277,8 +275,8 @@ namespace Freezer.Foundation
             if(!leftIsOptical)leftIndex=leftMiddle=leftRing=false;
             rightTracked=rightIsOptical||ControllerPose(right,rightAnchor,rightAim,rightGlove);
             leftTracked=leftIsOptical||ControllerPose(left,leftAnchor,leftAim,leftGlove);
-            rightGlove.SetTrackingVisibility(rightTracked,eyes.position);
-            leftGlove.SetTrackingVisibility(leftTracked,eyes.position);
+            rightGlove.SetTrackingVisibility(!atTitle&&rightTracked,eyes.position);
+            leftGlove.SetTrackingVisibility(!atTitle&&leftTracked,eyes.position);
         }
 
         Vector3 walkingVelocity;
@@ -467,19 +465,20 @@ namespace Freezer.Foundation
                 int count=Physics.OverlapSphereNonAlloc(anchor.position,.14f,nearGrabColliders,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
                 float closest=float.PositiveInfinity;
                 SiteObject result=null;
+                Vector3 bestContact=default;
                 for(int i=0;i<count;i++)
                 {
                     var c=nearGrabColliders[i];
                     var o=c.GetComponentInParent<SiteObject>();
                     if(!CanGrab(o))continue;
-                    bool useGrip=o.IsTool && o.HasGripLocal;
+                    bool useGrip=o.IsTool && o.HasGripLocal && !UsesContactCarry(o);
                     Vector3 contact=useGrip?o.transform.TransformPoint(o.GripLocal):c.ClosestPoint(anchor.position);
                     float d=(contact-anchor.position).sqrMagnitude;
                     if(useGrip && d>.15f*.15f)continue;
-                    if(d<closest){result=o;closest=d;}
+                    if(d<closest){result=o;closest=d;bestContact=contact;}
                 }
                 // XR grip is a physical hand grab; a distant pointer must not pull a tool through the room.
-                if(result)Take(result,ref slot);
+                if(result)Take(result,ref slot,bestContact);
                 return;
             }
             TryGrab(target,ref slot);

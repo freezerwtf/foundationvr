@@ -23,7 +23,7 @@ namespace Freezer.Foundation
         IEnumerator RunCrewTest()
         {
             yield return null;
-            var routine=crewTestSide=="combined"?CombinedUpdateSmoke():crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
+            var routine=crewTestSide=="relayv2host"?RelayV2HostSmoke():crewTestSide=="relayv2guest"?RelayV2GuestSmoke():crewTestSide=="combined"?CombinedUpdateSmoke():crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="stationarytitle"?StationaryTitleSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
             while(true){
                 object wait;
                 try{
@@ -32,7 +32,7 @@ namespace Freezer.Foundation
                 }catch(Exception e){Debug.LogException(e);Application.Quit(1);yield break;}
                 yield return wait;
             }
-            Debug.Log("[Foundation] "+crewTestSide+(crewTestSide=="bucket"||crewTestSide=="cement"||crewTestSide=="sawauthority"||crewTestSide=="drywall"||crewTestSide=="title"||crewTestSide=="profile"||crewTestSide=="visual"||crewTestSide=="concrete"||crewTestSide=="hands"||crewTestSide=="handle"?" player checks passed.":" multiplayer game-player checks passed."));
+            Debug.Log("[Foundation] "+crewTestSide+(crewTestSide=="bucket"||crewTestSide=="cement"||crewTestSide=="sawauthority"||crewTestSide=="drywall"||crewTestSide=="title"||crewTestSide=="stationarytitle"||crewTestSide=="profile"||crewTestSide=="visual"||crewTestSide=="concrete"||crewTestSide=="hands"||crewTestSide=="handle"?" player checks passed.":" multiplayer game-player checks passed."));
             Application.Quit(0);
         }
         IEnumerator CombinedUpdateSmoke()
@@ -125,7 +125,7 @@ namespace Freezer.Foundation
         {
             yield return null; yield return new WaitForEndOfFrame();
             Require(atTitle && IsMainMenuOpen(),"Title did not open");
-            Require(view.cullingMask==(1<<31) && view.clearFlags==CameraClearFlags.SolidColor && titleBackdropTexture && titleBackdropTexture.IsCreated(),"Title camera or separate workshop background missing");
+            Require(view.cullingMask==((1<<31)|(1<<30)) && view.clearFlags==CameraClearFlags.SolidColor,"Title camera not isolated to UI and title pointers");
             CaptureView("Opening");
             Physics.SyncTransforms();
             foreach(var label in new[]{"NEW WORLD","LOAD WORLD","ONLINE","OPTIONS","EXIT"}){
@@ -140,12 +140,11 @@ namespace Freezer.Foundation
             string oldJson="{\"Schema\":1,\"Pieces\":[],\"Joints\":[],\"Excavations\":[]}";
             File.WriteAllText(legacy,oldJson);
             string recovery=SlotPath(2);File.WriteAllText(recovery+".bak",oldJson);
-            Press("NEW WORLD"); Press("SLOT 2");
-            Require(atTitle && File.ReadAllText(legacy)==oldJson,"New world overwrote legacy save");
-            Press("SLOT 3");Require(atTitle && !File.Exists(recovery) && File.ReadAllText(recovery+".bak")==oldJson,"New world overwrote a backup-only slot");
-            Press("SLOT 1");
-            Require(!atTitle && !IsMainMenuOpen() && File.Exists(SavePath),"New free world failed");
-            Require(view.cullingMask!= (1<<31),"World camera did not restore after title");
+            Press("NEW WORLD");
+            Require(!atTitle && !IsMainMenuOpen() && autosaveSlot<0,"New free world failed or entered automatic save");
+            Require(File.ReadAllText(legacy)==oldJson,"New world overwrote legacy save");
+            Require(!File.Exists(recovery) && File.ReadAllText(recovery+".bak")==oldJson,"New world overwrote a backup-only slot");
+            Require(!titleSceneShowing && view.cullingMask==worldCameraMask,"World camera did not restore after title");
             Require(!orderAccepted && !showOrderInField,"World started with an objective");
             // Simulate tracked leaning into a wall and intentional locomotion separately.
             var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);wall.name="Test movement obstruction";

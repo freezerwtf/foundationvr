@@ -25,7 +25,8 @@ namespace Freezer.Foundation
             bool Valid(PlacedNail seat,float radius,float alignment)
             {
                 if(seat==null || !seat.Board || !seat.Nail || seat.Nail.Stock!=StockKind.Screw ||
-                   seat.DriveProgress>=1f || !placedNails.ContainsKey(seat.Nail.Id))return false;
+                   (ToolAlternate(drill)?seat.DriveProgress<=0:seat.DriveProgress>=1f) ||
+                   !placedNails.ContainsKey(seat.Nail.Id))return false;
                 var axis=FastenerAxis(seat);
                 var gap=rawBit-FastenerHead(seat);
                 return gap.sqrMagnitude<radius*radius && Vector3.Dot(gap,axis)>-.016f &&
@@ -66,7 +67,7 @@ namespace Freezer.Foundation
             }
             var drill=carryingDrill ? carryingDrill : right && right.IsTool && right.Tool==ToolKind.Drill ? right :
                 left && left.IsTool && left.Tool==ToolKind.Drill ? left:null;
-            if(!drill || (!carriedScrew && drillSeats.ContainsKey(drill)))return;
+            if(!drill || (!carriedScrew && (drillSeats.ContainsKey(drill) || ToolAlternate(drill))))return;
             var bit=drill.transform.TransformPoint(DrillLocalTip(drill));
             var axis=-drill.transform.forward;
             if(!carriedScrew){

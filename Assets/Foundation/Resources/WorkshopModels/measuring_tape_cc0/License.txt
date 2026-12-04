@@ -1,0 +1,6 @@
+Generic tape measure on table, 16 ft, 3/4 in tape by CadCraft, version 2.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+https://getcadcraft.com/library/item/generic-tape-measure-on-table-16-ft-3-4-in-tape
+https://getcadcraft.com/library/file/27831/item.json?dl=1
+Source cache SHA-256: 19274bcb2d228a0688d71eee14f2da5aa462f90c9165e7ccc72d91582c2a90db
+Adaptations: Extracted casing, lock switch and clip. Runtime draws the tape strip when measuring.

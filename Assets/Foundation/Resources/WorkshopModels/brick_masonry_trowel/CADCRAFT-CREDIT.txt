@@ -1,0 +1,1 @@
+Generic masonry trowel, brick trowel, 11 in (v2), by CadCraft. CC0 1.0. Source: https://getcadcraft.com/library/item/generic-masonry-trowel-brick-trowel-11-in . Converted from millimetres to metres, reoriented and grouped for Unity materials.

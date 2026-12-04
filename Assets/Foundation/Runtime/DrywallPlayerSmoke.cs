@@ -10,6 +10,7 @@ namespace Freezer.Foundation
         IEnumerator DrywallSmoke()
         {
             EnterTestWorld();ResetWorkshop();yield return null;
+            ToolUpdateSmoke();ExpandedWorkshopSmoke();yield return null;
             Require(!FindObjectsByType<RackPickup>(FindObjectsSortMode.None).Any(),"Old shelf stock pickup remains");
             materialKind=3;materialVariant=0;Require(SpawnSelection(out var sheetKind,out _) && sheetKind==StockKind.Drywall,"Plasterboard selection missing");
             foreach(var kind in new[]{ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife}){
@@ -70,6 +71,9 @@ namespace Freezer.Foundation
             knife.transform.position=board.transform.position+Vector3.up;
             UpdateDrywall(knife,null,rightAnchor,leftAnchor,true,false);
             Require(!board.DrywallScored && scoreTarget==null,"Knife without contact began a score");
+            for(int i=0;i<=12;i++){Tip(.15f,-.30f+i*.05f);ScoreDrywall(knife);}
+            Require(!KnifeExtended(knife) && !board.DrywallScored && scoreTarget==null,"Retracted utility blade started scoring");
+            ToggleToolSwitch(knife);Require(KnifeExtended(knife),"Blade slider did not extend");
             Tip(.15f,0);ScoreDrywall(knife);Require(!board.DrywallScored,"Middle-only score was accepted");
             for(int i=0;i<=4;i++){Tip(.15f,-.30f+i*.05f);ScoreDrywall(knife);}
             Require(!board.DrywallScored,"Partial scoring accepted as complete");
@@ -96,7 +100,7 @@ namespace Freezer.Foundation
             Physics.SyncTransforms();FastenDrywall(sheet,contact);Require(joints.Count==1,"Sheet did not fasten to touching timber");
             Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && joints.Count==1,"Sheet fastening did not survive save/load");
             ResetWorkshop();CloseMenuUI();
-            knife=tools.Single(t=>t.Tool==ToolKind.UtilityKnife);knife.gameObject.SetActive(true);Take(knife,ref held);
+            knife=tools.Single(t=>t.Tool==ToolKind.UtilityKnife);knife.gameObject.SetActive(true);Take(knife,ref held);ToggleToolSwitch(knife);
             var stood=Spawn(StockKind.Drywall,new Vector3(1.20f,.0125f,.60f),new Vector3(-5,1,-4),Quaternion.Euler(47,16,12));
             Take(stood,ref leftHeld);
             var rotation=Quaternion.Euler(-27,79,36);
@@ -110,7 +114,7 @@ namespace Freezer.Foundation
             Require(stood.DrywallScored && Mathf.Abs(stood.DrywallScoreX-.18f)<.002f,
                 "Rotated drywall underside could not be scored while held in the opposite hand");
             Release(ref leftHeld);Release(ref held);ResetWorkshop();CloseMenuUI();
-            knife=tools.Single(t=>t.Tool==ToolKind.UtilityKnife);knife.gameObject.SetActive(true);Take(knife,ref held);
+            knife=tools.Single(t=>t.Tool==ToolKind.UtilityKnife);knife.gameObject.SetActive(true);Take(knife,ref held);ToggleToolSwitch(knife);
             var boardOnEdge=Spawn(StockKind.Timber,new Vector3(1.20f,.055f,.135f),new Vector3(-5,1,-4),Quaternion.Euler(64,9,-12));
             Take(boardOnEdge,ref leftHeld);
             bool wasXR=hardwareXR;hardwareXR=true;

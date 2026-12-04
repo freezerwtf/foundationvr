@@ -17,6 +17,7 @@ namespace Freezer.Foundation
         };
         static Material skin;
         readonly Transform root;
+        readonly SkinnedMeshRenderer renderer;
         readonly Transform[] bones;
         readonly Vector3[] bind, tracked;
         readonly bool[] hasJoint;
@@ -58,7 +59,7 @@ namespace Freezer.Foundation
                 skin.SetFloat("_Glossiness",.13f);
                 skin.DisableKeyword("_GLOSSYREFLECTIONS_ON");
             }
-            var renderer=root.gameObject.AddComponent<SkinnedMeshRenderer>();
+            renderer=root.gameObject.AddComponent<SkinnedMeshRenderer>();
             renderer.sharedMesh=mesh;
             renderer.sharedMaterial=skin;
             renderer.bones=bones;
@@ -70,6 +71,11 @@ namespace Freezer.Foundation
         }
 
         void Join(XRHandJointID child,XRHandJointID parent)=>bones[child.ToIndex()].SetParent(bones[parent.ToIndex()],true);
+
+        public void SetFoundationGloveFinish(int style)
+        {
+            if(renderer)renderer.sharedMaterial=FoundationFabric.Glove(skin,style);
+        }
 
         public void SetVisible(bool visible)
         {

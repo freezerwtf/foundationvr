@@ -1,0 +1,6 @@
+Generic die grinder on blocks, right-angle head, quarter-inch collet by CadCraft, version 2.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+https://getcadcraft.com/library/item/generic-die-grinder-on-blocks-right-angle-head-quarter-inch-collet
+https://getcadcraft.com/library/file/27864/item.json?dl=1
+Source cache SHA-256 d7f1b0ef6a6e50f62384008d18cca4e228fd7e67ab771ef8ab9329b9da3cc295
+Adapted by isolating the right-angle head, handle, and throttle from the display scene. Foundation adds the working cutting disc/guard.

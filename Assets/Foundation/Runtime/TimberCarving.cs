@@ -57,7 +57,7 @@ namespace Freezer.Foundation
                      ((j.End-a).sqrMagnitude<.00000625f && (j.Start-b).sqrMagnitude<.00000625f))))continue;
                 board.Incisions.Add(new TimberIncision{Start=a,End=b,Face=face});
             }
-            RebuildIncisions(board);crewRevision++;Feedback(.045f);
+            RebuildIncisions(board);crewRevision++;Feedback(.045f);RecordWorkshopPractice("knife");
         }
 
         static bool ClipIncision(ref TimberIncision i,float min,float max,float shift)

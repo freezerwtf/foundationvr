@@ -59,7 +59,10 @@ namespace Freezer.Foundation
         static bool Unit(Quaternion q)=>Mathf.Abs(Quaternion.Dot(q,q)-1)<.04f;
         static bool InSite(Vector3 p)=>Mathf.Abs(p.x)<=41 && p.z>=-39 && p.z<=43 && p.y>=-2 && p.y<=12;
         float CrewTime=>Time.realtimeSinceStartup;
-        void OpenCrew(){menuTab=8;DrawMenuPage();}
+        void OpenCrew(){
+            if(atTitle){LoadCrewProfile();if(CrewProtocol==2 && crewPlayerKey.Length==0){OpenCrewProfilePage(true);return;}}
+            OpenPlayers();
+        }
         void RefreshCrewUI(){if(IsMainMenuOpen() && (menuTab==8||menuTab==0))DrawMenuPage();}
         bool Send(Packet p)=>relay!=null?SendRelayGame(p):wire!=null && wire.Send(JsonUtility.ToJson(p));
 
@@ -108,8 +111,7 @@ namespace Freezer.Foundation
             wire?.Dispose();wire=null;authenticated=false;hasPose=false;
             selectedStock=null;pendingReply=null;crewEditor=false;peerToken="";sentRevision=-1;replicaRevision=-1;
             sentMotion.Clear();replica.Clear();
-            if(remoteBody){remoteBody.SetActive(false);Destroy(remoteBody);}
-            remoteBody=null;
+            DestroyPeerAvatar();
         }
 
         void CloseCrew(bool restore)
@@ -119,7 +121,7 @@ namespace Freezer.Foundation
                 if(relayHost && RelaySend(new RelayMessage{type="end"}))relay.Finish();else relay.Dispose();
                 relay=null;
             }
-            relayHost=false;relayReady=false;relayPeer="";
+            relayHost=false;relayReady=false;relayPeer=""; remotePlayerName="";remoteOwnerBadge=false;
             DropPeer();listener?.Stop();listener=null;connecting?.Close();connecting=null;connection=null;
             crewCode="";permits.Clear();seenRackRequests.Clear();seenSawRequests.Clear();pendingSawRevoke="";pendingRackRevoke="";roleDirty=false;
             var snapshot=ownSite;ownSite=null;
@@ -129,6 +131,7 @@ namespace Freezer.Foundation
 
         void UpdateCrew()
         {
+            TickCrewProfile();TickAutomaticRelay();
             TickPeerRack();TickPeerSaw();
             if(relay!=null){UpdateRelay();return;}
             if(listener==null&&!CrewGuest)return;
@@ -408,7 +411,7 @@ namespace Freezer.Foundation
                 for(int i=old.Marks.Count;i<p.Marks.Count;i++)AddMark(old,p.Marks[i]);
             }
             foreach(var removed in pieces.Where(p=>!present.Contains(p.Id)).ToArray())RemoveReplica(removed);
-            joints.Clear();joints.AddRange(w.Joints);
+            joints.Clear();joints.AddRange(w.Joints);SyncReplicaWeldSeams(replica);
             int incomingDeposits=w.SoilDeposits?.Count??0;
             bool depositPrefix=soilDeposits.Count==0 || (w.SoilDeposits!=null &&
                 soilDeposits.SequenceEqual(w.SoilDeposits.Take(soilDeposits.Count)));

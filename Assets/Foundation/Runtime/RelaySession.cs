@@ -8,15 +8,15 @@ namespace Freezer.Foundation
     {
         [Serializable] sealed class RelayMessage
         {
-            public string type,code,resume,role,peer,payload,message;
-            public int version,generation;
-            public bool hostOnline;
-            public long expiresAt;
+            public string type,code,resume,role,peer,payload,message,playerName,key,operation,accountId;
+            public int version,generation,shirt,pants;
+            public bool hostOnline,ownerBadge,ownOwnerBadge,verifiedPlus,plusBadgeOptIn;
+            public long expiresAt,nextRenameAt,plusExpiresAt,plusBadgeUntil;
         }
         RelayWire relay;
         bool relayHost,relayHandshake,relayReady,lastRelayHost,relayHostOnline,relayAwaitingSite;
         string relayPeer="", relayToken="", relayCode="", relayError="";
-        float relayDeadline;
+        float relayDeadline,relayNextRotate; int relayRetries;
         int relayGeneration,relayOwnerGeneration;
 #if FOUNDATION_CREW_TEST
         int relayStaleDropped;
@@ -38,7 +38,8 @@ namespace Freezer.Foundation
         }
         void BeginRelay(bool host,string invite="",bool resume=false)
         {
-            if(relay!=null || listener!=null || CrewGuest)return;
+            if(relay!=null || listener!=null || CrewGuest || workshopPracticeActive)return;
+            if(host && !resume)relayToken="";
             if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var address) ||
                 !(address.Scheme=="wss" || (address.Scheme=="ws" && address.IsLoopback))) {
                 relayError="Online service is not configured.";DrawMenuPage();return;
@@ -60,8 +61,8 @@ namespace Freezer.Foundation
                     if(CrewTime>relayDeadline)throw new TimeoutException("Online connection timed out");
                     if(!relay.Connect.IsCompleted)return;
                     relay.Connect.GetAwaiter().GetResult();
-                    var handshake=relayHandshake?new RelayMessage{type="resume",version=1,resume=relayToken}:
-                        new RelayMessage{type=relayHost?"create":"join",version=1,code=relayCode};
+                    var handshake=relayHandshake?new RelayMessage{type="resume",version=CrewProtocol,key=crewPlayerKey,resume=relayToken}:
+                        new RelayMessage{type=relayHost?"create":"join",version=CrewProtocol,key=crewPlayerKey,code=relayCode};
                     if(!RelaySend(handshake))throw new IOException("Could not send room request");
                     relayReady=true;
                 }
@@ -72,28 +73,28 @@ namespace Freezer.Foundation
                     switch(msg.type){
                         case "created":
                             if(!relayHost || string.IsNullOrEmpty(msg.resume) || string.IsNullOrEmpty(msg.code))throw new InvalidDataException();
-                            relayToken=msg.resume;crewCode=msg.code;relayDeadline=0;RefreshCrewUI();break;
+                            relayToken=msg.resume;crewCode=msg.code;relayNextRotate=CrewTime+14*60;relayRetries=0;relayDeadline=0;RefreshCrewUI();break;
                         case "invite":
                             if(!relayHost || string.IsNullOrEmpty(msg.code))throw new InvalidDataException();
-                            crewCode=msg.code;RefreshCrewUI();break;
+                            crewCode=msg.code;relayNextRotate=CrewTime+14*60;RefreshCrewUI();break;
                         case "joined":
                             if(relayHost || string.IsNullOrEmpty(msg.resume) || msg.role!="viewer" || msg.generation<=0)throw new InvalidDataException();
-                            relayOwnerGeneration=msg.generation;relayHostOnline=true;relayAwaitingSite=true;relayToken=msg.resume;authenticated=true;crewEditor=false;replicaRevision=-1;relayDeadline=0;
+                            SetRemoteCrewProfile(msg);relayOwnerGeneration=msg.generation;relayHostOnline=true;relayAwaitingSite=true;relayToken=msg.resume;authenticated=true;crewEditor=false;replicaRevision=-1;relayDeadline=0;
                             if(atTitle){atTitle=false;ShowTitleScene(false);CloseMenuUI();}RefreshCrewUI();break;
                         case "resumed":
                             if(msg.role!="admin" && msg.role!="editor" && msg.role!="viewer")throw new InvalidDataException();
                             if(relayHost!=(msg.role=="admin"))throw new InvalidDataException();
-                            if(!relayHost){if(msg.generation<=0)throw new InvalidDataException();relayOwnerGeneration=msg.generation;relayHostOnline=msg.hostOnline;relayAwaitingSite=true;}
+                            if(!relayHost){SetRemoteCrewProfile(msg);if(msg.generation<=0)throw new InvalidDataException();relayOwnerGeneration=msg.generation;relayHostOnline=msg.hostOnline;relayAwaitingSite=true;}
                             authenticated=!relayHost && relayHostOnline;crewEditor=!relayHost && relayHostOnline && msg.role=="editor";relayDeadline=0;RefreshCrewUI();break;
                         case "peer_joined":
                             if(!relayHost || string.IsNullOrEmpty(msg.peer))throw new InvalidDataException();
                             if((msg.role!="viewer" && msg.role!="editor") || msg.generation<=0)throw new InvalidDataException();
-                            relayGeneration=msg.generation;relayPeer=msg.peer;authenticated=true;crewEditor=msg.role=="editor";crewEpoch++;roleDirty=true;sentRevision=-1;RefreshCrewUI();break;
+                            SetRemoteCrewProfile(msg);relayGeneration=msg.generation;relayPeer=msg.peer;authenticated=true;crewEditor=msg.role=="editor";crewEpoch++;roleDirty=true;sentRevision=-1;RefreshCrewUI();break;
                         case "peer_left":
                             if(!relayHost)throw new InvalidDataException();
                             if(msg.peer!=relayPeer || msg.generation!=relayGeneration)break;
-                            DropPeerRack();DropPeerSaw();authenticated=false;hasPose=false;crewEditor=false;relayPeer="";selectedStock=null;
-                            if(remoteBody){Destroy(remoteBody);remoteBody=null;}RefreshCrewUI();break;
+                            DropPeerRack();DropPeerSaw();authenticated=false;hasPose=false;crewEditor=false;relayPeer="";selectedStock=null;remotePlayerName="";remoteOwnerBadge=false;
+                            DestroyPeerAvatar();RefreshCrewUI();break;
                         case "role_changed":
                             if(!relayHost || msg.peer!=relayPeer || (msg.role!="editor" && msg.role!="viewer"))throw new InvalidDataException();
                             crewEditor=msg.role=="editor";if(!crewEditor){DropPeerRack();DropPeerSaw();}crewEpoch++;roleDirty=true;selectedStock=null;peerMixerLease=0;RefreshCrewUI();break;
@@ -116,9 +117,9 @@ namespace Freezer.Foundation
 #endif
                                     break;
                                 }
-                                FromGuest(packet);
+                                if(packet.kind=="pose")SetRemoteCrewProfile(msg);FromGuest(packet);
                             }else{
-                                FromHost(packet);if(packet.kind=="site")relayAwaitingSite=false;
+                                if(packet.kind=="pose")SetRemoteCrewProfile(msg);FromHost(packet);if(packet.kind=="site")relayAwaitingSite=false;
                             }break;
                         case "host_reconnected":
                             if(relayHost || msg.generation<=relayOwnerGeneration)throw new InvalidDataException();
@@ -127,7 +128,7 @@ namespace Freezer.Foundation
                         case "host_disconnected":
                             if(relayHost)throw new InvalidDataException();
                             if(msg.generation!=relayOwnerGeneration)break;
-                            relayHostOnline=false;relayAwaitingSite=true;authenticated=false;crewEditor=false;CancelGuestRack();CancelGuestSaw();StopMixerTransport();
+                            relayHostOnline=false;relayAwaitingSite=true;authenticated=false;hasPose=false;crewEditor=false;CancelGuestRack();CancelGuestSaw();StopMixerTransport();DestroyPeerAvatar();
                             Tell("Host disconnected. Your local site is preserved.");RefreshCrewUI();break;
                         case "error":relayError=msg.message??"Online request failed.";Tell(relayError);RefreshCrewUI();break;
                         case "kicked":case "banned":case "ended":relayToken="";throw new IOException("Session ended by host");
@@ -135,6 +136,7 @@ namespace Freezer.Foundation
                     }
                 }
                 if(relay.Failure!=null)throw relay.Failure;
+                if(relayHost && CrewProtocol>=2 && CanRegenerateCrewJoinCode && CrewTime>=relayNextRotate){relayNextRotate=CrewTime+10;RelayModerate("rotate");}
                 if(authenticated && WireIdle){FlushMixerMotion();if(WireIdle)TransmitCrew();}
                 if(remoteBody){
                     bool visible=(peerHead-eyes.position).sqrMagnitude>(remoteBody.activeSelf?.42f*.42f:.50f*.50f);
@@ -142,8 +144,13 @@ namespace Freezer.Foundation
                     if(visible)remoteLabel.rotation=Quaternion.LookRotation(remoteLabel.position-eyes.position);
                 }
             }catch(Exception e){
-                bool restore=!relayHost;relayError="Online connection ended. "+e.Message;
-                CloseCrew(restore);AlertMenu(relayError);Debug.Log("[Foundation] Relay ended: "+e.GetType().Name);
+                bool restore=!relayHost;if(string.IsNullOrEmpty(relayError))relayError="Online connection ended. "+e.Message;
+                CloseCrew(restore);
+                if(!restore && CrewProtocol>=2 && !atTitle && !workshopPracticeActive){
+                    crewAutoPending=true;relayRetries=Mathf.Min(3,relayRetries+1);crewAutoAt=CrewTime+15*relayRetries;
+                    if(relayRetries==1)Tell("Online connection lost. Your world can still be played offline.");
+                }else AlertMenu(relayError);
+                Debug.Log("[Foundation] Relay ended: "+e.GetType().Name);
             }
         }
         void RelayModerate(string action)

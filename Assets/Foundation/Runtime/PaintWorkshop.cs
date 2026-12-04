@@ -17,7 +17,8 @@ namespace Freezer.Foundation
         const float PaintCell=.05f;
         const int PlasterFinish=3;
         static readonly Vector3 PaintPotSize=new(.24f,.25f,.24f);
-        static readonly Color[] PaintColours={new(.87f,.81f,.68f),new(.12f,.34f,.27f),new(.44f,.17f,.12f),new(.82f,.81f,.77f)};
+        static readonly Color[] PaintColours={new(.87f,.81f,.68f),new(.12f,.34f,.27f),new(.44f,.17f,.12f),new(.82f,.81f,.77f),
+            new(.24f,.36f,.52f),new(.17f,.18f,.19f),new(.95f,.72f,.12f),new(.36f,.21f,.12f),new(.95f,.91f,.80f)};
         static bool ValidPaintColour(int c)=>c>=0 && c<PaintColours.Length;
         static bool Paintable(StockKind stock)=>stock==StockKind.Timber || stock==StockKind.Drywall || stock==StockKind.Brick || stock==StockKind.SheetSteel;
         static int PaintRefill(int available,int loaded)=>Math.Max(0,Math.Min(available,PaintBrushCapacity-loaded));
@@ -151,6 +152,7 @@ namespace Freezer.Foundation
             if(existing>=0){if(target.Paint[existing].Colour==tile.Colour)return;target.Paint[existing]=tile;}
             else {if(target.Paint.Count>=MaxPaintTiles || pieces.Sum(p=>p.Paint.Count)>=MaxWorldPaintTiles)return;target.Paint.Add(tile);}
             brush.PaintCharge--;RefreshBrushColour(brush);RebuildPaint(target);crewRevision++;Feedback(.045f);
+            RecordWorkshopPractice("paint");
         }
 
         SiteObject plasterDip,plasterBoard,plasterLoadTool;
@@ -256,12 +258,12 @@ namespace Freezer.Foundation
                 view.transform.SetParent(item.transform,false);
                 item.PaintMesh=view.AddComponent<PaintVisual>().Mesh;
                 var renderer=view.GetComponent<MeshRenderer>();
-                renderer.sharedMaterials=new[]{PaintMaterial(0),PaintMaterial(1),PaintMaterial(2),PaintMaterial(PlasterFinish)};
+                renderer.sharedMaterials=Enumerable.Range(0,PaintColours.Length).Select(PaintMaterial).ToArray();
                 renderer.shadowCastingMode=ShadowCastingMode.Off;
             }
             var verts=new List<Vector3>(item.Paint.Count*4);
             var normals=new List<Vector3>(item.Paint.Count*4);
-            var triangles=new[]{new List<int>(),new List<int>(),new List<int>(),new List<int>()};
+            var triangles=Enumerable.Range(0,PaintColours.Length).Select(_=>new List<int>()).ToArray();
             var size=item.Extents;
             foreach(var t in item.Paint){
                 float x=t.X*PaintCell-size.x*.5f,z=t.Z*PaintCell-size.z*.5f;

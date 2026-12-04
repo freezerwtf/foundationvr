@@ -131,7 +131,11 @@ namespace Freezer.Foundation
             {
                 var slots = renderer.sharedMaterials;
                 var finish=id=="decorator_brush"?(renderer.name.StartsWith("Beech")?wood:renderer.name.StartsWith("Steel")?steel:dark):
-                    id=="plastering_float"?(renderer.name.StartsWith("FloatGrip")||renderer.name.StartsWith("GripBand_")?dark:steel):material;
+                    id=="plastering_float"?(renderer.name.StartsWith("FloatGrip")||renderer.name.StartsWith("GripBand_")?dark:steel):
+                    id=="brick_masonry_trowel"?(renderer.name.Contains("MasonryTimber")?wood:steel):
+                    id=="ladder_sectioned_01"?(renderer.name.StartsWith("Feet")?dark:steel):
+                    id=="measuring_tape_cc0"?(renderer.name.Contains("Grip")?dark:renderer.name.Contains("Clip")?steel:material):
+                    id=="angle_grinder_cc0"?(renderer.name.Contains("Gearbox")?steel:renderer.name.Contains("Switch")?dark:material):material;
                 for (int i=0;i<slots.Length;i++) slots[i]=finish;
                 if(slots.Length==0)renderer.sharedMaterial=finish;else renderer.sharedMaterials=slots;
                 renderer.lightProbeUsage = LightProbeUsage.Off;
@@ -247,7 +251,7 @@ namespace Freezer.Foundation
             shape.GetComponent<MeshRenderer>().SetPropertyBlock(timberUV);
         }
 
-        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush,ToolKind.BrickTrowel,ToolKind.PlasteringFloat,ToolKind.Eraser};
+        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush,ToolKind.BrickTrowel,ToolKind.PlasteringFloat,ToolKind.Eraser,ToolKind.MeasuringTape,ToolKind.AngleGrinder};
         static bool ToolVisualSpec(ToolKind kind,out string model,out Vector3 center,out Vector3 dimensions,out Vector3 angles)
         {
             model = null;
@@ -270,11 +274,17 @@ namespace Freezer.Foundation
                     model="rusted_spade_01"; center=new(0,0,0);
                     dimensions=new(.27f,1.19f,.075f); break;
                 case ToolKind.BrickTrowel:
+                    model="brick_masonry_trowel";center=new(0,.005f,.030f);
+                    dimensions=new(.155f,.12f,.31f);break;
                 case ToolKind.Trowel:
                     model="trowel_01"; center=new(0,.004f,.014f);
                     dimensions=new(.18f,.095f,.33f); break;
                 case ToolKind.PlasteringFloat:
                     model="plastering_float"; center=new(0,.011f,.026f);dimensions=new(.135f,.095f,.28f);break;
+                case ToolKind.MeasuringTape:
+                    model="measuring_tape_cc0";center=Vector3.zero;dimensions=new(.065f,.084f,.084f);break;
+                case ToolKind.AngleGrinder:
+                    model="angle_grinder_cc0";center=new(0,.022f,.060f);dimensions=new(.070f,.079f,.316f);break;
                 case ToolKind.Eraser:
                     model="workshop_eraser"; dimensions=new(.056f,.022f,.045f);break;
                 case ToolKind.Screwdriver:
@@ -368,7 +378,8 @@ namespace Freezer.Foundation
                     ToolKind.Drill=>new Vector3(fitted.center.x,fitted.min.y+fitted.size.y*.30f,fitted.min.z+fitted.size.z*.31f),
                     ToolKind.Shovel=>new Vector3(fitted.center.x,fitted.min.y+fitted.size.y*.75f,fitted.center.z),
                     ToolKind.Paintbrush or ToolKind.Welder=>new Vector3(fitted.center.x,fitted.center.y,fitted.min.z+fitted.size.z*.25f),
-                    ToolKind.BrickTrowel or ToolKind.Trowel=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.20f,fitted.min.z+fitted.size.z*.25f),
+                    ToolKind.BrickTrowel=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.15f,fitted.center.z),
+                    ToolKind.Trowel=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.20f,fitted.min.z+fitted.size.z*.25f),
                     ToolKind.PlasteringFloat=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.18f,fitted.center.z),
                     _=>fitted.center
                 };
@@ -378,6 +389,14 @@ namespace Freezer.Foundation
                     point.localPosition=new Vector3(fitted.max.x,fitted.center.y,fitted.center.z);
                     t.WorkingTip=point;
                 }
+                if(kind==ToolKind.BrickTrowel){
+                    var point=new GameObject("FoundationWorkingTip").transform;
+                    point.SetParent(o.transform,false);
+                    point.localPosition=new Vector3(fitted.center.x,fitted.min.y+.002f,fitted.max.z-.011f);
+                    t.WorkingTip=point;
+                }
+                ConfigureToolSwitch(t,fitted);
+                if(kind==ToolKind.AngleGrinder)ConfigureExpandedGrinder(t,fitted);
                 if(kind==ToolKind.Drill){
                     var point=new GameObject("FoundationWorkingTip").transform;
                     point.SetParent(o.transform,false);

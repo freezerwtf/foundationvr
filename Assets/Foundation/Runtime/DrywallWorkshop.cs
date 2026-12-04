@@ -16,7 +16,7 @@ namespace Freezer.Foundation
                               SiteObject excluded,out SiteObject board,out Vector3 local,out int face)
         {
             board=null;local=default;face=1;
-            if(!knife || !knife.WorkingTip)return false;
+            if(!knife || !knife.WorkingTip || !KnifeExtended(knife))return false;
             var tip=knife.WorkingTip.position;
             float nearest=float.PositiveInfinity;
             foreach(var part in pieces){
@@ -100,7 +100,7 @@ namespace Freezer.Foundation
             scoreLastZ=local.z;
             if((scoreFromPositive && local.z>-half+edge)||(!scoreFromPositive && local.z<half-edge) ||
                Mathf.Abs(local.z-scoreStartZ)<2f*(half-edge))return;
-            SetDrywallScore(target,scoreX);crewRevision++;scoreTarget=null;Feedback(.21f);
+            SetDrywallScore(target,scoreX);crewRevision++;scoreTarget=null;Feedback(.21f);RecordWorkshopPractice("knife");
             Tell("Score complete. Grip the sheet and bend the free side to snap it.");
         }
 

@@ -85,7 +85,9 @@ namespace Freezer.Foundation
             float nearest=.115f*.115f;SiteObject best=null;
             foreach(var stake in pieces){
                 if(!stake || stake.Stock!=StockKind.SurveyStake || !stake.gameObject.activeInHierarchy)continue;
-                float d=(StakeKnot(stake)-Vector3.up*.23f-hand).sqrMagnitude;
+                var grip=stake.transform.InverseTransformPoint(hand);
+                if(grip.y<-.055f || grip.y>.188f)continue;
+                float d=new Vector2(grip.x,grip.z).sqrMagnitude;
                 if(d<nearest){nearest=d;best=stake;}
             }
             return best;
@@ -104,7 +106,7 @@ namespace Freezer.Foundation
         }
         bool surveyLeft;
         LineRenderer surveyPreview;
-        Material surveyThread;
+        Material surveyThread,surveyPullGripMaterial;
 
         void BuildSurveyStake(Transform mount,bool collider)
         {
@@ -112,6 +114,9 @@ namespace Freezer.Foundation
             var taper=Box("Set end",Vector3.down*.305f,new(.032f,.035f,.032f),wood,mount,false);
             taper.transform.localRotation=Quaternion.Euler(0,45,0);
             Box("High visibility marker band",Vector3.up*.266f,new(.053f,.045f,.053f),brass,mount,false);
+            if(!surveyPullGripMaterial)surveyPullGripMaterial=Shaded("Hi-vis stake pull grip",new Color(.84f,.23f,.055f),.10f);
+            Box("Orange pull grip",Vector3.up*.068f,new(.055f,.104f,.055f),
+                surveyPullGripMaterial,mount,false);
         }
         static Vector3 StakeKnot(SiteObject stake)=>stake.transform.TransformPoint(Vector3.up*.267f);
         static (string First,string Second) SurveyPairKey(string a,string b)=>string.CompareOrdinal(a,b)<0?(a,b):(b,a);
@@ -141,7 +146,7 @@ namespace Freezer.Foundation
             var shaft=SurveyPackNear(hand.position);
             if(shaft){
                 surveyPackStake=shaft;surveyPackHandOrigin=hand.position;surveyPackLeft=left;
-                Feedback(.10f);return true;
+                Feedback(.10f);Tell("Lift the orange grip to pull this stake out.");return true;
             }
             var stake=SurveyKnotNear(hand.position);if(!stake)return false;
             surveyStart=stake;surveyLeft=left;
@@ -158,7 +163,7 @@ namespace Freezer.Foundation
                 if(!packHand || CrewGuest || !(surveyPackLeft?leftTracked:rightTracked) ||
                    !(surveyPackLeft?gripLeft:gripRight)){surveyPackStake=null;return;}
                 var motion=packHand.position-surveyPackHandOrigin;
-                if(motion.y>=.19f && new Vector2(motion.x,motion.z).sqrMagnitude<=.18f*.18f)PackSurveyStake(surveyPackStake);
+                if(motion.y>=.13f && new Vector2(motion.x,motion.z).sqrMagnitude<=.22f*.22f)PackSurveyStake(surveyPackStake);
                 else if(motion.sqrMagnitude>.65f*.65f)surveyPackStake=null;
                 return;
             }

@@ -1,7 +1,6 @@
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Freezer.Foundation
 {
@@ -10,106 +9,86 @@ namespace Freezer.Foundation
         int worldCameraMask;
         CameraClearFlags worldCameraClear;
         Color worldCameraColor;
-        RenderTexture titleBackdropTexture;
-        Camera titleBackdropCamera;
-
-        void CaptureTitleBackdrop()
-        {
-            if(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Null)return;
-            if(!titleBackdropTexture){
-                titleBackdropTexture=new RenderTexture(1024,576,24,RenderTextureFormat.ARGB32){name="Title workshop view"};
-                titleBackdropTexture.Create();
-            }
-            if(!titleBackdropCamera){
-                var holder=new GameObject("Title backdrop camera");
-                titleBackdropCamera=holder.AddComponent<Camera>();
-                titleBackdropCamera.enabled=false;
-                titleBackdropCamera.stereoTargetEye=StereoTargetEyeMask.None;
-                titleBackdropCamera.cullingMask=~((1<<5)|(1<<31));
-                titleBackdropCamera.clearFlags=CameraClearFlags.Skybox;
-                titleBackdropCamera.fieldOfView=55;
-                titleBackdropCamera.nearClipPlane=.05f;titleBackdropCamera.farClipPlane=100;
-                holder.transform.SetPositionAndRotation(new Vector3(0,1.62f,-4.3f),Quaternion.LookRotation(new Vector3(0,-.025f,1)));
-            }
-            var body=walker.GetComponentsInChildren<Renderer>(true);
-            var states=new bool[body.Length];
-            for(int i=0;i<body.Length;i++){states[i]=body[i].enabled;body[i].enabled=false;}
-            try{
-                titleBackdropCamera.targetTexture=titleBackdropTexture;
-                titleBackdropCamera.Render();
-            }finally{
-                titleBackdropCamera.targetTexture=null;
-                for(int i=0;i<body.Length;i++)if(body[i])body[i].enabled=states[i];
-            }
-        }
-
+        bool titleSceneShowing;
         void ShowTitleScene(bool show)
         {
             if(show){
-                if(!hardwareXR)CaptureTitleBackdrop();
-                worldCameraMask=view.cullingMask;
-                worldCameraClear=view.clearFlags;
-                worldCameraColor=view.backgroundColor;
-                view.cullingMask=hardwareXR?(worldCameraMask|(1<<31)):((1<<31)|(1<<30));
-                view.clearFlags=hardwareXR?worldCameraClear:CameraClearFlags.SolidColor;
-                view.backgroundColor=hardwareXR?worldCameraColor:new Color(.045f,.06f,.065f);
-            }else{
+                if(!titleSceneShowing){
+                    worldCameraMask=view.cullingMask;
+                    worldCameraClear=view.clearFlags;
+                    worldCameraColor=view.backgroundColor;
+                    titleSceneShowing=true;
+                }
+                // The start screen is its own stationary space. Do not render the
+                // loaded world, floor, avatar, hands or action HUD behind its menu.
+                view.cullingMask=(1<<31)|(1<<30);
+                view.clearFlags=CameraClearFlags.SolidColor;
+                view.backgroundColor=new Color(.057f,.072f,.078f);
+                walkingVelocity=Vector3.zero;verticalVelocity=0;virtualCrouchOffset=0;
+                roomHeadKnown=false;ResetMovementActions(true);
+                if(teleportAiming)HandleTeleport(false,rightAim,false);
+                if(suit)suit.gameObject.SetActive(false);
+                rightGlove?.SetVisible(false);leftGlove?.SetVisible(false);
+            }else if(titleSceneShowing){
+                titleSceneShowing=false;
                 view.cullingMask=worldCameraMask;
                 view.clearFlags=worldCameraClear;
                 view.backgroundColor=worldCameraColor;
             }
         }
-
-        void TitleOption(string key,string caption,float y,System.Action action,bool primary=false)
-        {
-            const float x=-173,width=292,height=42;
-            var frame=UiRect(menuPage,key,x,y,width,height);
-            var idle=primary?(Color)UiGold:new Color(0,0,0,0);
-            var over=primary?(Color)UiBright:new Color(.07f,.09f,.095f,.71f);
-            var plate=Fill(frame,"Title option",0,0,width,height,idle);
-            Label(frame,"Caption",caption,14,0,width-24,height,22,primary?UiInk:UiCream,FontStyle.Bold,TextAnchor.MiddleLeft);
-            RegisterUiButton(frame,key,width,height,action,plate,idle,over,true);
-        }
         void DrawTitle()
         {
             if(!introComplete){DrawStudioIntro();return;}
             if(hardwareXR && !titleFitConfirmed){DrawHeight();return;}
-            var backdrop=UiRect(menuPage,"Title workshop backdrop",-500,-310,1800,1100).gameObject.AddComponent<RawImage>();
-            backdrop.texture=titleBackdropTexture;backdrop.raycastTarget=false;backdrop.enabled=!hardwareXR;
-            Fill(menuPage,"Full view shade",-500,-310,1800,1100,new Color32(14,18,19,(byte)(hardwareXR?18:97)));
-            Fill(menuPage,"Title backing",-500,-310,695,1100,new Color32(20,17,14,137));
-            Label(menuPage,"Title","FOUNDATION",-173,47,625,72,57,UiCream,FontStyle.Bold);
-            TitleOption("NEW WORLD","New World",140,StartNewWorld,true);
-            TitleOption("LOAD WORLD","Load World",187,()=>OpenSlotPage(false));
-            TitleOption("ONLINE","Join World",234,OpenCrew);
-            TitleOption("OPTIONS","Settings",281,()=>{menuTab=3;DrawMenuPage();});
-            TitleOption("EXIT","Exit",328,Application.Quit);
-            Label(menuPage,"Version","v"+Application.version,-173,451,275,25,15,UiMute);
+            if(EnsureCrewProfileOnTitle())return;
+            Fill(menuPage,"Studio backdrop",-470,-310,1740,1060,new Color32(14,19,22,255));
+            Fill(menuPage,"Start frame",62,14,676,423,UiLine);
+            Fill(menuPage,"Start panel",63,15,674,421,UiInk);
+            Fill(menuPage,"Accent",91,43,36,3,UiGold);
+            Label(menuPage,"Studio","FREEZER.WTF  /  WORKSHOP SANDBOX",139,30,555,30,14,UiGold,FontStyle.Bold);
+            Label(menuPage,"Title","FOUNDATION",90,60,622,74,61,UiCream,FontStyle.Bold);
+            Label(menuPage,"Subtitle","Build what you want, how you want.",92,130,565,35,20,UiMute);
+            Fill(menuPage,"Rule",90,176,619,1,UiLine);
+            UiButton(menuPage,"NEW WORLD",91,192,306,58,StartNewWorld,true,display:"New World");
+            UiButton(menuPage,"LOAD WORLD",410,192,297,58,()=>OpenSlotPage(false),display:"Load World");
+            UiButton(menuPage,"ONLINE",91,263,306,51,OpenCrew,display:"Join World");
+            UiButton(menuPage,"TUTORIAL",410,263,297,51,OpenWorkshopTutorial,display:"Tutorial");
+            UiButton(menuPage,"OPTIONS",91,328,199,47,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
+            UiButton(menuPage,"UPDATE LOGS",299,328,199,47,OpenUpdateHistory,display:"Update Logs");
+            UiButton(menuPage,"ADD-ONS",507,328,200,47,OpenFoundationShop,display:"Add-ons");
+            Label(menuPage,"Version","v"+Application.version,92,393,227,25,15,UiMute);
+            UiButton(menuPage,"EXIT",587,388,120,34,Application.Quit,compact:true,display:"Exit");
         }
 
         void DrawPause()
         {
-            Fill(menuPage,"Pause panel",202,27,396,386,new Color32(23,27,32,248));
-            Label(menuPage,"Pause heading","PAUSED",220,47,360,46,30,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
-            Fill(menuPage,"Join code border",225,99,350,72,new Color32(110,117,120,255));
-            Fill(menuPage,"Join code field",227,101,346,68,new Color32(27,32,37,255));
-            Label(menuPage,"Code label","JOIN CODE",233,102,333,27,13,UiMute,FontStyle.Bold,TextAnchor.MiddleCenter);
-            Label(menuPage,"Code value",relayHost&&!string.IsNullOrEmpty(crewCode)?crewCode:Hosting?"Creating room":"No online room",230,126,340,38,21,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
-            if(relayHost && !string.IsNullOrEmpty(crewCode))
-                UiButton(menuPage,"ROTATE CODE",367,175,207,29,()=>RelayModerate("rotate"),compact:true,display:"Regenerate code");
-            UiButton(menuPage,"RESUME",225,206,350,32,CloseMenuUI,true,display:"Resume");
-            UiButton(menuPage,"ONLINE",225,239,350,32,OpenCrew,display:Hosting||CrewGuest?"Players":"Host or join a world");
-            UiButton(menuPage,"OPTIONS",225,272,170,32,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
-            if(!CrewGuest){
-                UiButton(menuPage,"SAVE WORLD",405,272,170,32,()=>OpenSlotPage(true),display:"Save");
-                UiButton(menuPage,"AUTOSAVE",225,306,350,32,DrawAutosavePage,display:autosaveSlot<0?"Autosave: Off":"Autosave: Slot "+(autosaveSlot+1));
+            Fill(menuPage,"Pause frame",135,12,530,414,UiLine);
+            Fill(menuPage,"Pause panel",137,14,526,410,UiInk);
+            Label(menuPage,"Pause heading",workshopPracticeActive?"PRACTICE":"PAUSED",156,23,330,48,32,UiCream,FontStyle.Bold);
+            Label(menuPage,"Game version","v"+Application.version,548,30,94,31,14,UiMute,FontStyle.Normal,TextAnchor.MiddleRight);
+            Fill(menuPage,"Session card",153,79,494,83,UiSurface);
+            if(workshopPracticeActive){
+                Label(menuPage,"Practice hint",WorkshopPracticeHint(),168,91,465,58,17,UiCream);
+            }else{
+                Label(menuPage,"Code label","JOIN CODE",168,88,263,24,13,UiGold,FontStyle.Bold);
+                Label(menuPage,"Code value",CrewJoinCodeLabel,168,113,270,34,25,UiCream,FontStyle.Bold);
+                if(CanRegenerateCrewJoinCode)UiButton(menuPage,"ROTATE CODE",449,104,181,38,RegenerateCrewJoinCode,display:"Regenerate code");
             }
-            UiButton(menuPage,"MAIN MENU",225,344,350,35,ShowLeaveWorld,display:"Return to Main Menu");
+            UiButton(menuPage,"RESUME",153,173,494,45,CloseMenuUI,true,display:"Resume");
+            UiButton(menuPage,"OPTIONS",153,229,240,36,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
+            UiButton(menuPage,"ONLINE",407,229,240,36,workshopPracticeActive?OpenWorkshopTutorial:OpenPlayers,display:workshopPracticeActive?"Tutorial":"Players");
+            if(!CrewGuest && !workshopPracticeActive){
+                UiButton(menuPage,"SAVE WORLD",153,273,240,35,()=>OpenSlotPage(true),display:"Save");
+                UiButton(menuPage,"AUTOSAVE",407,273,240,35,DrawAutosavePage,display:autosaveSlot<0?"Autosave: Off":"Autosave: Slot "+(autosaveSlot+1));
+            }
+            UiButton(menuPage,"BUG REPORT",153,316,240,35,OpenBugReport,display:"Report a bug");
+            if(!CrewGuest)UiButton(menuPage,"WORKSHOP UTILITIES",407,316,240,35,OpenWorkshopUtilities,display:"Workshop tools");
+            UiButton(menuPage,"MAIN MENU",153,369,494,38,workshopPracticeActive?ReturnToTitle:ShowLeaveWorld,display:"Return to Main Menu");
         }
 
         int spawnCategory;
         static readonly string[] SpawnGroups={"Wood","Metal","Bricks","Drywall","Tools","Props","Other"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16},new[]{1,10,14,18},new[]{2,17},new[]{3,15},new int[0],new[]{8,9},new[]{5,7,11}};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,9,21},new[]{5,7,11}};
         void SelectSpawnCategory(int category)
         {
             spawnCategory=category;showSpawnTools=category==4;
@@ -122,22 +101,22 @@ namespace Freezer.Foundation
             Fill(menuPage,"Category rail",12,60,206,361,new Color32(27,30,31,255));
             Label(menuPage,"Spawn heading","Spawn Items",20,9,545,46,30,UiCream,FontStyle.Bold);
             UiButton(menuPage,"CLOSE",681,13,98,36,CloseSpawnPalette,display:"Close");
+            if(DrawFoundationPlusQuickDrawer())return;
             for(int category=0;category<SpawnGroups.Length;category++){
                 if(CrewGuest && (category==4 || !SpawnGroupItems[category].Any(i=>CrewMaterialAllowed(i,0))))continue;
                 int selected=category;
                 UiButton(menuPage,category==4?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
                     ()=>SelectSpawnCategory(selected),spawnCategory==category,display:SpawnGroups[category]);
             }
-            string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster","Plywood sheet","Mortar pail","90° angle bracket"};
             Label(menuPage,"Category",SpawnGroups[spawnCategory],239,57,520,40,24,UiCream,FontStyle.Bold);
             if(showSpawnTools){
                 int slot=0;
                 foreach(var kind in PaletteToolKinds){
                     if(CrewGuest || !tools.Any(t=>t && t.PaletteManaged && t.Tool==kind))continue;
-                    var selected=kind;int x=238+(slot%3)*181,y=102+(slot/3)*48;slot++;
-                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind==ToolKind.BrickTrowel?"Brick trowel":kind==ToolKind.PlasteringFloat?"Plastering float":kind.ToString();
+                    var selected=kind;int x=238+(slot%4)*136,y=102+(slot/4)*52;slot++;
+                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind==ToolKind.BrickTrowel?"Brick trowel":kind==ToolKind.MeasuringTape?"Measuring tape":kind==ToolKind.AngleGrinder?"Angle grinder":kind==ToolKind.PlasteringFloat?"Plastering float":kind.ToString();
                     string id=kind==ToolKind.UtilityKnife?"TOOL UTILITY KNIFE":"TOOL "+kind.ToString().ToUpperInvariant();
-                    UiButton(menuPage,id,x,y,169,45,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
+                    UiButton(menuPage,id,x,y,129,46,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
                 }
             }else{
                 int card=0;
@@ -146,30 +125,30 @@ namespace Freezer.Foundation
                     if(!ResolveSpawnSelection(kind,0,out _,out _))continue;
                     int selected=kind;
                     UiButton(menuPage,"MATERIAL "+kind,238+(card%3)*181,102+(card++/3)*66,169,59,
-                        ()=>{SelectSpawnMaterial(selected,0);DrawMenuPage();},spawnSelected && materialKind==kind,display:names[kind]);
+                        ()=>{SelectSpawnMaterial(selected,0);DrawMenuPage();},spawnSelected && materialKind==kind,display:ExpandedSpawnLabel(kind));
                 }
-                if(spawnSelected && (materialKind<=1 || materialKind==5 || (materialKind>=10 && materialKind<15))){
-                    string[] options=materialKind==5?new[]{"65 mm","100 mm","140 mm"}:materialKind==11?new[]{"Linen","Workshop green","Oxide red"}:materialKind==10?
-                        new[]{"0.65 × 0.45 m","1.2 × 0.6 m","1.8 × 0.9 m"}:new[]{"0.6 m","1.2 m","1.6 m"};
-                    Label(menuPage,"Options title",materialKind==11?"Colour":"Size",239,218,520,36,21,UiCream,FontStyle.Bold);
+                if(spawnSelected && ExpandedSpawnOptions(materialKind) is {Length:>0} options){
+                    Label(menuPage,"Options title",materialKind==11?"Colour":"Size",239,231,520,32,20,UiCream,FontStyle.Bold);
                     for(int i=0;i<options.Length;i++){
                         int variant=i;
-                        UiButton(menuPage,"LENGTH "+i,238+i*181,264,169,52,()=>{SelectSpawnMaterial(materialKind,variant);DrawMenuPage();},
+                        if(CrewGuest && !CrewMaterialAllowed(materialKind,variant))continue;
+                        UiButton(menuPage,"LENGTH "+i,238+(i%4)*136,270+(i/4)*37,129,33,()=>{SelectSpawnMaterial(materialKind,variant);DrawMenuPage();},
                             materialVariant==i,display:options[i]);
                     }
                 }
             }
-            if(spawnCategory==3)Label(menuPage,"Plaster help","Load the plastering float, then stroke the broad face of the board.",238,233,540,68,18,UiMute);
+            if(spawnCategory==3 && !spawnSelected)Label(menuPage,"Plaster help","Load the plastering float, then stroke the broad face of the board.",238,233,540,68,18,UiMute);
             Label(menuPage,"Placement hint",spawnSelected?"Aim the ray and press trigger to place.":"Select an item to preview it.",238,354,540,40,18,UiCream);
             Label(menuPage,"Cancel hint","Close with A or the Close button.",238,396,540,31,16,UiMute);
         }
         void ReturnToTitle()
         {
             if(CrewGuest)CloseCrew(true);
+            workshopPracticeActive=false;
             ClearWorldAutosave();
             if(Hosting)CloseCrew(false);
             ResetMovementActions(true);
-            atTitle=true;ShowTitleScene(true);menuTab=0;DrawMenuPage();PlaceMenuUI();
+            atTitle=true;ShowTitleScene(true);workMenu.gameObject.SetActive(!hardwareXR||poseReady);menuNeedsPose=true;menuTab=0;DrawMenuPage();PlaceMenuUI();
         }
     }
 }
