@@ -62,7 +62,9 @@ namespace Freezer.Foundation
                     var mesh=new Mesh{name=label,indexFormat=nv>65535?IndexFormat.UInt32:IndexFormat.UInt16};
                     owned.Add(mesh);
                     mesh.vertices=vertices;mesh.normals=normals;mesh.uv=coordinates;mesh.triangles=indices;mesh.RecalculateBounds();mesh.UploadMeshData(true);
-                    var material=new Material(standard){name=label,color=color};
+                    // glTF base-color factors are linear; this Quest project renders in gamma.
+                    var diffuse=color.gamma;diffuse.a=color.a;
+                    var material=new Material(standard){name=label,color=diffuse};
                     owned.Add(material);
                     if(photo>=0)material.mainTexture=photos[photo];
                     material.SetFloat("_Metallic",Mathf.Clamp01(metal)*.75f);

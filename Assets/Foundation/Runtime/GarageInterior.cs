@@ -97,11 +97,11 @@ namespace Freezer.Foundation
             portalDaylight.transform.SetPositionAndRotation(new(0,2.23f,-1.18f),Quaternion.Euler(10,0,0));
             UpdatePortalDaylight();
             var fillPositions=exactGarageActive?
-                new[]{new Vector2(-1.356f,3.345f),new Vector2(1.865f,2.102f),new Vector2(-1.8f,4.22f),new Vector2(1.8f,4.25f)}:StripLayout;
+                new[]{new Vector2(-1.356f,3.345f),new Vector2(1.865f,2.102f)}:StripLayout;
             foreach(var location in fillPositions){
                 var lamp=new GameObject("Bench strip bounce").AddComponent<Light>();
                 lamp.type=LightType.Point;lamp.transform.position=new(location.x,2.79f,location.y);
-                lamp.color=new(1f,.96f,.89f);lamp.intensity=1.34f;lamp.range=5.1f;
+                lamp.color=exactGarageActive?new Color(1f,.984f,.951f):new Color(1f,.96f,.89f);lamp.intensity=exactGarageActive?1.53f:1.34f;lamp.range=5.1f;
                 lamp.renderMode=LightRenderMode.ForceVertex;lamp.shadows=LightShadows.None;lamps.Add(lamp);
             }
             SetGaragePracticalLights(lit);
@@ -205,7 +205,7 @@ namespace Freezer.Foundation
             float top=exactGarageActive?2.85f:2.73f;
             float height=(exactGarageActive?2.73f:2.70f)*shutterTravel;
             shutterPanel.SetActive(height>.002f);
-            shutterPanel.transform.localScale=new Vector3(6.13f,Mathf.Max(.002f,height),.106f);
+            shutterPanel.transform.localScale=new Vector3(exactGarageActive?6.99f:6.13f,Mathf.Max(.002f,height),.106f);
             shutterPanel.transform.position=new Vector3(0,top-height*.5f,.15f);
             var inside=shutterPull.position;inside.y=1.48f-.80f*shutterTravel;shutterPull.position=inside;
             var outside=shutterPullOutside.position;outside.y=inside.y;shutterPullOutside.position=outside;

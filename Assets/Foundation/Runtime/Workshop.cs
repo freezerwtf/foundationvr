@@ -197,18 +197,19 @@ namespace Freezer.Foundation
             for(int y=0;y<32;y++) for(int x=0;x<32;x++)
                 pixels.SetPixel(x,y,dirt.color*(.85f + .3f*Mathf.PerlinNoise(x*.37f,y*.33f)));
             pixels.Apply();
-            var soilAlbedo = WorkshopMap("workshop_yard","Albedo");
+            var soilAlbedo = (Resources.Load<Texture2D>("WorkshopScans/ReferenceDrySoil") ?? WorkshopMap("brown_mud_dry","Albedo"));
             var soilNormal = WorkshopMap("brown_mud_dry","Normal");
             soil.terrainLayers = new[] { new TerrainLayer
             {
                 diffuseTexture = soilAlbedo ? soilAlbedo : pixels,
                 normalMapTexture = soilNormal,
-                normalScale = .72f,
-                tileSize = new Vector2(3.0f,3.0f)
+                normalScale = .40f,
+                tileSize = new Vector2(1.85f,1.85f)
             } };
             if (soilAlbedo) Destroy(pixels);
             terrain.materialTemplate=soilMat; terrain.heightmapPixelError=8;
             BuildGarageInterior();
+            BuildReferenceOutdoor();
         }
 
         Mesh timberBeamMesh;

@@ -1,0 +1,11 @@
+Foundation outdoor reference materials (CC0 1.0)
+
+ReferenceDrySoil.jpg: warmer dry-tan colour grade of the already included Brown Mud Dry albedo by Rob Tuytel, Poly Haven. The corresponding unmodified normal map is reused at lower intensity.
+https://polyhaven.com/a/brown_mud_dry
+
+ReferenceFieldGrass.jpg: Leafy Grass, Charlotte Baglioni, Poly Haven. Unmodified 1K diffuse JPEG (MD5 0dbc071e91d6905edfcfbe8eb785a1ab).
+https://polyhaven.com/a/leafy_grass
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_diff_1k.jpg
+
+The clear blue sky shader derives cloud shapes from WorkshopSky.jpg; see PhotoCredits.txt for the Greg Zaal / Jarod Guest panorama source.
+https://polyhaven.com/license
