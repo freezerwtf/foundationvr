@@ -49,6 +49,14 @@ namespace Freezer.Foundation
             Press("AUTOSAVE");Press("CHOOSE AUTOSAVE SLOT");Press("SLOT 10");Press("CONFIRM SAVE");
             Require(menuTab==OverwritePage && autosaveSlot<0,"Overwrite confirmation was bypassed");
             Press("OVERWRITE SAVE");Require(autosaveSlot==9,"Autosave did not bind to slot 10");Press("RESUME");
+            OpenSpawnPalette();
+            Require(SpawnPaletteOpen,"Could not open spawn palette");
+            var centre=menuPage.TransformPoint(menuPage.rect.center);
+            var aimAtMenu=new Ray(centre+menuPage.forward*.5f,-menuPage.forward);
+            Require(TryAimAtSpawnPanel(aimAtMenu,null,out var aimHit) && (aimHit-centre).sqrMagnitude<.000001f,"Laser endpoint did not stop on the spawn panel");
+            var outside=menuPage.TransformPoint(menuPage.rect.center+Vector2.right*menuPage.rect.width);
+            Require(!TryAimAtSpawnPanel(new Ray(outside+menuPage.forward*.5f,-menuPage.forward),null,out _),"Laser hit outside the spawn panel");
+            CloseSpawnPalette();
             var board=Spawn(StockKind.Timber,new Vector3(.12f,.35f,.25f),new Vector3(-5,1,-4),Quaternion.identity);
             var size=new Vector3(.014f,.065f,.014f);
             var angle=new Vector3(.8f,.6f,0);
@@ -79,6 +87,23 @@ namespace Freezer.Foundation
                 ApplyScrewProgress(found,backing,.25f);
             }
             Require(joints.Count==1 && screwSeat.Backing==support,"Sideways screw did not join perpendicular pieces");
+            // Validate every retail nail option plus both panel materials.
+            for(int i=0;i<3;i++)
+                Require(ResolveSpawnSelection(5,i,out var kind,out var nailSize) && kind==StockKind.Nail &&
+                    ValidLooseFastenerSize(kind,nailSize) && nailSize.y>=.065f,"Nail size is not spawnable and saveable");
+            Require(!ValidLooseFastenerSize(StockKind.Screw,NailStockSize(2)),"Nail sizes leaked into screw stock");
+            foreach(var panelKind in new[]{StockKind.Drywall,StockKind.Plywood}){
+                var panel=Spawn(panelKind,new Vector3(1.2f,.018f,.60f),new Vector3(panelKind==StockKind.Drywall?-8:-10,1,-5),Quaternion.identity);
+                for(int i=0;i<2;i++){
+                    var panelStock=i==0?StockKind.Nail:StockKind.Screw;
+                    var panelSize=NailStockSize(i==0?2:0);
+                    var point=panel.transform.position+new Vector3(i*.18f,(panel.Extents.y+panelSize.y)*.5f,0);
+                    var fastener=Spawn(panelStock,panelSize,point,Quaternion.identity);
+                    Take(fastener,ref held);
+                    Require(TrySeatHeldNail(ref held) && placedNails[fastener.Id].Board==panel,"Panel rejected "+panelStock);
+                    if(i==1)ApplyScrewProgress(placedNails[fastener.Id],null,1f);
+                }
+            }
             nextWorldAutosave=0;TickWorldAutosave();
             Require(PeekWorldSlot(9)?.Pieces.Any(x=>x.Id==board.Id)==true && File.ReadAllText(oldPath)==legacy,"Autosave wrote the wrong slot");
             ToggleMenuUI();Press("AUTOSAVE");Press("AUTOSAVE OFF");Require(autosaveSlot<0,"Autosave did not turn off");
@@ -87,7 +112,12 @@ namespace Freezer.Foundation
             Press("NEW WORLD");Require(pieces.Count==0 && autosaveSlot<0 && File.ReadAllText(newPath)==saved,"New World carried over pieces or changed a save");
             ToggleMenuUI();Press("MAIN MENU");Press("LEAVE WORLD");Press("LOAD WORLD");Press("SLOT 10");
             Require(!atTitle && placedNails[nailId].Strikes==3 && Vector3.Dot(FastenerAxis(placedNails[nailId]),angle)>.999f && joints.Count==1 && placedNails[screwId].Backing,"Fasteners did not survive a reload");
-            Debug.Log("[Foundation] Combined save and fastener player checks passed.");
+            Require(placedNails.Values.Count(n=>n.Board.Stock==StockKind.Drywall || n.Board.Stock==StockKind.Plywood)==4 &&
+                placedNails.Values.Count(n=>n.Nail.Stock==StockKind.Nail && n.Nail.Extents.y>.13f)==2,"Panel fasteners or long nail sizes were lost from the save");
+            ResetWorkshop();
+            VerifyAngleBracketWorkshop();
+            ResetWorkshop();
+            Debug.Log("[Foundation] Combined save, laser, fastener and bracket player checks passed.");
         }
 
         

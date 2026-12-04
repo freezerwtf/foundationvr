@@ -94,7 +94,13 @@ namespace Freezer.Foundation
             var box=tool.GetComponent<BoxCollider>();if(!box)return;
             // The shortened shell blocks the body while leaving the active nose or edge room to contact stock.
             var ext=box.size*.33f;
-            Vector3 start=tool.transform.TransformPoint(box.center),end=pos+rot*box.center;
+            var bodyCenter=box.center;
+            if(tool.Tool==ToolKind.HandSaw && tool.HasGripLocal){
+                // Let the blade enter its kerf. Only the thick handle blocks hand motion.
+                bodyCenter=tool.GripLocal;
+                ext=new Vector3(box.size.x*.105f,box.size.y*.26f,box.size.z*.42f);
+            }
+            Vector3 start=tool.transform.TransformPoint(bodyCenter),end=pos+rot*bodyCenter;
             var travel=end-start;float d=travel.magnitude;
             if(d>.001f){
                 var dir=travel/d;float safe=d;
@@ -103,7 +109,7 @@ namespace Freezer.Foundation
                     safe=Mathf.Min(safe,Mathf.Max(0,heldToolCasts[i].distance-.002f));
                 if(safe<d)pos-=dir*(d-safe);
             }
-            int overlaps=Physics.OverlapBoxNonAlloc(pos+rot*box.center,ext,heldToolOverlaps,rot,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            int overlaps=Physics.OverlapBoxNonAlloc(pos+rot*bodyCenter,ext,heldToolOverlaps,rot,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
             for(int i=0;i<overlaps;i++)if(IsToolSolidStock(heldToolOverlaps[i],tool)){rot=tool.transform.rotation;break;}
         }
     }

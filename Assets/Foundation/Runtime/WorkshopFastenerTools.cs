@@ -52,7 +52,7 @@ namespace Freezer.Foundation
         float noMagnetUntil;
         void ResetFastenerToolState()
         {
-            drillSeats.Clear();blockedSeating.Clear();
+            drillSeats.Clear();blockedSeating.Clear();bracketAids.Clear();nextBracketAidCheck=0;
             carryingDrill=null;carriedScrew=null;lastMagnetScrew=null;noMagnetUntil=0;
             clawTool=null;clawNail=null;rightStriker=null;leftStriker=null;hammerHeadKnown=false;
             nextHammerStrike=0;nextErase=0;

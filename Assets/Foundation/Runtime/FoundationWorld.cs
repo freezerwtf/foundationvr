@@ -409,8 +409,8 @@ namespace Freezer.Foundation
             group=new List<SiteObject>{start};
             for(int i=0;i<group.Count;i++){
                 var part=group[i];
-                if(!part.Body || part.Body.isKinematic || part.Body.constraints!=RigidbodyConstraints.None ||
-                   part==held || part==leftHeld || (!IsTimberStock(part.Stock) && part.Stock!=StockKind.Drywall && part.Stock!=StockKind.Brick && !IsSteelStock(part.Stock)) || TouchesUncured(part))return false;
+                if(!part.Body || (part.Body.isKinematic && !IsProvisionallyBracketParked(part)) || part.Body.constraints!=RigidbodyConstraints.None ||
+                   part==held || part==leftHeld || (!IsTimberStock(part.Stock) && part.Stock!=StockKind.Drywall && part.Stock!=StockKind.Brick && part.Stock!=StockKind.AngleBracket && !IsSteelStock(part.Stock)) || TouchesUncured(part))return false;
                 foreach(var joint in joints){
                     var other=joint.A==part.Id?joint.B:joint.B==part.Id?joint.A:null;
                     if(other==null)continue;
@@ -433,6 +433,7 @@ namespace Freezer.Foundation
             if(rightSheetGrip.Item==o)rightSheetGrip.Item=null;
             if(leftSheetGrip.Item==o)leftSheetGrip.Item=null;
             DetachUndrivenFastener(o);
+            ReleaseBracketAidsInvolving(o);
             if(!o.IsTool&&joints.Any(j=>j.A==o.Id||j.B==o.Id))BeginAssemblyCarry(o);
             slot=o;
             if(!o.Body.isKinematic){o.Body.linearVelocity=default;o.Body.angularVelocity=default;}
@@ -442,7 +443,7 @@ namespace Freezer.Foundation
         }
         void Release(ref SiteObject slot)
         {
-            if(slot){EndAssemblyCarry(slot);slot.Body.detectCollisions=true;slot.Body.isKinematic=false;}
+            if(slot){EndAssemblyCarry(slot);slot.Body.detectCollisions=true;slot.Body.isKinematic=false;TryParkBracketPlacement(slot);}
             slot=null;
         }
         sealed class SheetGrip
@@ -469,10 +470,14 @@ namespace Freezer.Foundation
                     sheetGrip.RelativeRotation=Quaternion.Inverse(rotation)*o.transform.rotation;
                 }
                 rotation*=sheetGrip.RelativeRotation;
-                o.transform.SetPositionAndRotation(position-rotation*sheetGrip.LocalContact,rotation);
+                position-=rotation*sheetGrip.LocalContact;
+                if(o.Stock==StockKind.Plywood)AssistWoodToBracketGrip(o,ref position,ref rotation);
+                o.transform.SetPositionAndRotation(position,rotation);
                 UpdateAssemblyCarry(o);return;
             }
             sheetGrip.Item=null;
+            if(hardwareXR && o.IsTool && o.Tool==ToolKind.HandSaw)
+                rotation*=Quaternion.Euler(0,-90,0); // Blade forward, teeth down, grip on the moulded handle.
             if(hardwareXR && o.IsTool && o.HasGripLocal)position-=rotation*o.GripLocal;
             if(!hardwareXR && o.IsTool){
                 position+=aim.right*.15f-aim.up*.08f;
@@ -481,6 +486,8 @@ namespace Freezer.Foundation
             }
             if(hardwareXR && o.IsTool)KeepToolBodyOutsideStock(o,ref position,ref rotation);
             if(o.IsTool && o.Tool==ToolKind.Drill)ApplyDrillSeatAssist(o,ref position,ref rotation);
+            if(!o.IsTool && o.Stock==StockKind.AngleBracket)AssistAngleBracketGrip(o,ref position,ref rotation);
+            else if(!o.IsTool && IsTimberStock(o.Stock))AssistWoodToBracketGrip(o,ref position,ref rotation);
             o.transform.SetPositionAndRotation(position,rotation);UpdateAssemblyCarry(o);
         }
         void Recall()

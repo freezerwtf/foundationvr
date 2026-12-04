@@ -109,7 +109,7 @@ namespace Freezer.Foundation
 
         int spawnCategory;
         static readonly string[] SpawnGroups={"Wood","Metal","Bricks","Drywall","Tools","Props","Other"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16},new[]{1,10,14},new[]{2,17},new[]{3,15},new int[0],new[]{8,9},new[]{5,7,11}};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16},new[]{1,10,14,18},new[]{2,17},new[]{3,15},new int[0],new[]{8,9},new[]{5,7,11}};
         void SelectSpawnCategory(int category)
         {
             spawnCategory=category;showSpawnTools=category==4;
@@ -128,7 +128,7 @@ namespace Freezer.Foundation
                 UiButton(menuPage,category==4?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
                     ()=>SelectSpawnCategory(selected),spawnCategory==category,display:SpawnGroups[category]);
             }
-            string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster","Plywood sheet","Mortar pail"};
+            string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster","Plywood sheet","Mortar pail","90° angle bracket"};
             Label(menuPage,"Category",SpawnGroups[spawnCategory],239,57,520,40,24,UiCream,FontStyle.Bold);
             if(showSpawnTools){
                 int slot=0;
@@ -148,8 +148,8 @@ namespace Freezer.Foundation
                     UiButton(menuPage,"MATERIAL "+kind,238+(card%3)*181,102+(card++/3)*66,169,59,
                         ()=>{SelectSpawnMaterial(selected,0);DrawMenuPage();},spawnSelected && materialKind==kind,display:names[kind]);
                 }
-                if(spawnSelected && (materialKind<=1 || (materialKind>=10 && materialKind<15))){
-                    string[] options=materialKind==11?new[]{"Linen","Workshop green","Oxide red"}:materialKind==10?
+                if(spawnSelected && (materialKind<=1 || materialKind==5 || (materialKind>=10 && materialKind<15))){
+                    string[] options=materialKind==5?new[]{"65 mm","100 mm","140 mm"}:materialKind==11?new[]{"Linen","Workshop green","Oxide red"}:materialKind==10?
                         new[]{"0.65 × 0.45 m","1.2 × 0.6 m","1.8 × 0.9 m"}:new[]{"0.6 m","1.2 m","1.6 m"};
                     Label(menuPage,"Options title",materialKind==11?"Colour":"Size",239,218,520,36,21,UiCream,FontStyle.Bold);
                     for(int i=0;i<options.Length;i++){

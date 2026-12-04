@@ -12,7 +12,7 @@ namespace Freezer.Foundation
         bool TestSignalled(string name)=>File.Exists(Path.Combine(crewTestRoom,name));
         void EnterTestWorld()
         {
-            Press("NEW WORLD");Press("SLOT 1");
+            Press("NEW WORLD");
             Require(!atTitle && !IsMainMenuOpen(),"Could not enter free world");
         }
         void OpenOnlineTest()

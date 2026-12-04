@@ -116,6 +116,7 @@ namespace Freezer.Foundation
                     shape=Measure();
                 }
             }
+            if(id=="handsaw_wood"){item.transform.localRotation=SawMeshAlignment(item.transform,mount.transform,shape)*item.transform.localRotation;shape=Measure();}
             if(id=="claw_hammer"){item.transform.localRotation=ClawHammerAlignment(item.transform,mount.transform,shape)*item.transform.localRotation;shape=Measure();}
             float f = Mathf.Min(maxSize.x/Mathf.Max(.001f,shape.size.x),
                 maxSize.y/Mathf.Max(.001f,shape.size.y),maxSize.z/Mathf.Max(.001f,shape.size.z));
