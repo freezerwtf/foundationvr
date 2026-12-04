@@ -21,7 +21,7 @@ namespace Freezer.Foundation
             yield return new WaitForSecondsRealtime(2);
             var world=FindFirstObjectByType<FoundationWorld>();
             var tools=0;
-            foreach(var item in FindObjectsByType<SiteObject>(FindObjectsInactive.Exclude,FindObjectsSortMode.None))
+            foreach(var item in FindObjectsByType<SiteObject>(FindObjectsInactive.Include,FindObjectsSortMode.None))
                 if(item.IsTool)tools++;
             var display=new List<XRDisplaySubsystem>();
             var hands=new List<XRHandSubsystem>();
@@ -31,7 +31,7 @@ namespace Freezer.Foundation
             foreach(var d in display)xr|=d.running;
             foreach(var h in hands)tracking|=h.running;
             Debug.Log($"[Foundation] Startup: workshop={world!=null}, tools={tools}, canvases={FindObjectsByType<Canvas>(FindObjectsSortMode.None).Length}, XR display={xr}, hand subsystem={tracking}");
-            if(!world || !world.StartupComplete || tools!=System.Enum.GetValues(typeof(ToolKind)).Length)
+            if(!world || !world.StartupComplete)
                 Debug.LogError("[Foundation] STARTUP FAILED: world construction did not complete. Inspect earlier errors.");
             else
                 Debug.Log("[Foundation] STARTUP READY: world construction completed and all tools are present.");

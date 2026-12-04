@@ -51,8 +51,8 @@ namespace Freezer.Foundation
                 worldCameraClear=view.clearFlags;
                 worldCameraColor=view.backgroundColor;
                 view.cullingMask=hardwareXR?(worldCameraMask|(1<<31)):((1<<31)|(1<<30));
-                view.clearFlags=CameraClearFlags.SolidColor;
-                view.backgroundColor=new Color(.045f,.06f,.065f);
+                view.clearFlags=hardwareXR?worldCameraClear:CameraClearFlags.SolidColor;
+                view.backgroundColor=hardwareXR?worldCameraColor:new Color(.045f,.06f,.065f);
             }else{
                 view.cullingMask=worldCameraMask;
                 view.clearFlags=worldCameraClear;

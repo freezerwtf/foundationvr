@@ -79,7 +79,7 @@ namespace Freezer.Foundation
                 for(int sub=0;sub<mesh.subMeshCount;sub++){
                     var input=source.GetTriangles(sub);triangles+=input.Length/3;var kept=new List<int>(input.Length);
                     var authoredMaterials=renderer.sharedMaterials;string materialName=sub<authoredMaterials.Length && authoredMaterials[sub]?authoredMaterials[sub].name:"";
-                    if(FacePart(materialName) || FacePart(renderer.name)){removedHead+=input.Length/3;mesh.SetTriangles(kept,sub,false);continue;}
+                    if(FacePart(materialName)){removedHead+=input.Length/3;mesh.SetTriangles(kept,sub,false);continue;}
                     if(materialName.IndexOf("tools",StringComparison.OrdinalIgnoreCase)>=0){mesh.SetTriangles(kept,sub,false);continue;}
                     for(int i=0;i+2<input.Length;i+=3){
                         int a=VertexGroup(input[i]),b=VertexGroup(input[i+1]),c=VertexGroup(input[i+2]);int g=a!=0?a:b!=0?b:c;
@@ -92,7 +92,7 @@ namespace Freezer.Foundation
                 renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.updateWhenOffscreen=true;
             }
             if(triangles>16000 || removedHead==0 || removedLeft==0 || removedRight==0)
-                throw new InvalidOperationException("Body exceeds budget or first-person masking failed.");
+                throw new InvalidOperationException($"Body masking validation failed: source triangles={triangles}, head={removedHead}, left={removedLeft}, right={removedRight}.");
         }
 
         public static RiggedWorkshopBody TryCreate(Transform parent)

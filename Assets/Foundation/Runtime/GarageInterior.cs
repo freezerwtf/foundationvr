@@ -57,7 +57,10 @@ namespace Freezer.Foundation
             BuildPaletteTool(ToolKind.Shovel,new(-3.10f,.72f,1.42f));
             BuildPaletteTool(ToolKind.NailGun,new(-1.15f,1.21f,6.29f));
             BuildPaletteTool(ToolKind.ConcreteBucket,new(2.47f,.245f,5.63f));
+            // All layouts share the same hidden tool inventory.
             BuildPaletteTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
+            BuildPaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));
+            BuildPaletteTool(ToolKind.Paintbrush,new(1.43f,1.20f,6.40f));
         }
         void LightGarage()
         {
@@ -270,8 +273,8 @@ namespace Freezer.Foundation
             P(iron,.98f,1.95f,6.545f,1.19f,.05f,.05f);
             PlaceImported("combination_wrench",null,new(.65f,1.83f,6.511f),new(.073f,.32f,.055f),Quaternion.Euler(90,0,-5),out _);
             PlaceImported("tongue_groove_pliers",null,new(.99f,1.84f,6.508f),new(.096f,.245f,.057f),Quaternion.Euler(90,0,4),out _);
-            BuildPaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));
-            BuildPaletteTool(ToolKind.Paintbrush,new(1.43f,1.20f,6.40f));
+
+
 
             ImportedFixture("painted_wooden_table",new(-2.91f,.12f,6.13f),new(1.72f,.985f,.95f),180,true);
             fit.Solid(new(-2.91f,1.06f,6.13f),new(1.72f,.09f,.95f));

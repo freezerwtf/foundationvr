@@ -102,7 +102,7 @@ namespace Freezer.Foundation
             hardwareXR=Application.platform==RuntimePlatform.Android || XR.XRSettings.isDeviceActive;
             BuildMenuUI();
             StartupComplete=walker && eyes && view && workMenu && tools.Count==PaletteToolKinds.Length && PaletteToolKinds.All(kind=>tools.Count(t=>t.Tool==kind)==1);
-            if(!StartupComplete)throw new System.InvalidOperationException("Foundation startup incomplete: rig, menu or tools missing.");
+            if(!StartupComplete)throw new System.InvalidOperationException("Foundation startup incomplete: rig="+(walker && eyes && view)+", menu="+(workMenu!=null)+", tools="+tools.Count+"/"+PaletteToolKinds.Length+", inventory errors="+string.Join(", ",PaletteToolKinds.Where(kind=>tools.Count(t=>t.Tool==kind)!=1)));
             Debug.Log("[Foundation] Playable world initialized: primitive colliders, rig, menu and "+tools.Count+" tools ready.");
         }
 
