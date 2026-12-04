@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Freezer.Foundation
+{
+    // Visual-only local rig. It never writes to the camera, tracking anchors or colliders.
+    internal sealed class RiggedWorkshopBody
+    {
+        readonly Transform model,head,hips;
+        readonly Transform[] upperArm=new Transform[2],forearm=new Transform[2],wrist=new Transform[2];
+        readonly Transform[] thigh=new Transform[2],shin=new Transform[2],foot=new Transform[2];
+        readonly Transform[] transforms; readonly Quaternion[] restRotation; readonly Vector3[] restPosition;
+        readonly Vector3 modelScale; readonly float restEyeHeight;
+        readonly GameObject instance;
+
+        RiggedWorkshopBody(Transform parent,GameObject prefab)
+        {
+            instance=UnityEngine.Object.Instantiate(prefab,parent,false);instance.name="Skinned work clothes";model=instance.transform;
+            foreach(var animator in instance.GetComponentsInChildren<Animator>(true))animator.enabled=false;
+            foreach(var collider in instance.GetComponentsInChildren<Collider>(true))collider.enabled=false;
+            transforms=instance.GetComponentsInChildren<Transform>(true);restRotation=new Quaternion[transforms.Length];restPosition=new Vector3[transforms.Length];
+            for(int i=0;i<transforms.Length;i++){restRotation[i]=transforms[i].localRotation;restPosition[i]=transforms[i].localPosition;}
+            var importedRenderers=instance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            if(importedRenderers.Length==0)throw new InvalidOperationException("Body has no skinned renderer.");
+            string Normalize(string name)=>name.Replace(" ","").Replace(":","").Replace("_","");
+            Transform Find(string name,string alternate=null){
+                foreach(var renderer in importedRenderers)foreach(var bone in renderer.bones){
+                    if(!bone)continue;string n=Normalize(bone.name);
+                    if(n.EndsWith(name,StringComparison.OrdinalIgnoreCase) || (alternate!=null && n.EndsWith(alternate,StringComparison.OrdinalIgnoreCase)))return bone;
+                }
+                throw new InvalidOperationException("Body bone missing: "+name);
+            }
+            head=Find("Head");hips=Find("Hips","Pelvis");
+            foreach(int i in new[]{0,1}){
+                string side=i==0?"Left":"Right";
+                string shortSide=i==0?"L":"R";
+                upperArm[i]=Find(side+"Arm",shortSide+"UpperArm");forearm[i]=Find(side+"ForeArm",shortSide+"Forearm");wrist[i]=Find(side+"Hand",shortSide+"Hand");
+                thigh[i]=Find(side+"UpLeg",shortSide+"Thigh");shin[i]=Find(side+"Leg",shortSide+"Calf");foot[i]=Find(side+"Foot",shortSide+"Foot");
+            }
+            modelScale=model.localScale;
+            restEyeHeight=parent.InverseTransformPoint(head.position).y;
+            if(!float.IsFinite(restEyeHeight)||restEyeHeight<.5f||restEyeHeight>2.5f)throw new InvalidOperationException("Unexpected body import scale.");
+            var renderers=importedRenderers;
+            var tex=Resources.Load<Texture2D>("Body/RocketboxAlbedo");if(!tex)throw new InvalidOperationException("Body texture missing.");
+            var material=new Material(Shader.Find("Standard")){name="Clothed worker",mainTexture=tex};material.SetFloat("_Glossiness",.12f);
+            var normal=Resources.Load<Texture2D>("Body/RocketboxNormal");if(normal){material.SetTexture("_BumpMap",normal);material.SetFloat("_BumpScale",.6f);material.EnableKeyword("_NORMALMAP");}
+            int removedHead=0,removedLeft=0,removedRight=0,triangles=0;
+            foreach(var renderer in renderers){
+                var source=renderer.sharedMesh;if(!source || !source.isReadable)throw new InvalidOperationException("Body skin is not readable.");
+                var weights=source.boneWeights;var bones=renderer.bones;
+                if(weights.Length!=source.vertexCount || bones.Length==0)throw new InvalidOperationException("Body skin has no usable weights.");
+                bool[] excluded=new bool[bones.Length];int[] group=new int[bones.Length];
+                for(int i=0;i<bones.Length;i++){
+                    var bone=bones[i];if(!bone)continue;
+                    if(bone==head || bone.IsChildOf(head) || Normalize(bone.name).EndsWith("Neck",StringComparison.OrdinalIgnoreCase)){excluded[i]=true;group[i]=1;}
+                    else if(bone==wrist[0] || bone.IsChildOf(wrist[0])){excluded[i]=true;group[i]=2;}
+                    else if(bone==wrist[1] || bone.IsChildOf(wrist[1])){excluded[i]=true;group[i]=3;}
+                }
+                int VertexGroup(int v){
+                    var w=weights[v];
+                    int Pick(int index,float weight)=>weight>.10f && index>=0 && index<excluded.Length && excluded[index]?group[index]:0;
+                    int result=Pick(w.boneIndex0,w.weight0);if(result!=0)return result;
+                    result=Pick(w.boneIndex1,w.weight1);if(result!=0)return result;
+                    result=Pick(w.boneIndex2,w.weight2);return result!=0?result:Pick(w.boneIndex3,w.weight3);
+                }
+                var mesh=UnityEngine.Object.Instantiate(source);mesh.name=source.name+" first person";
+                for(int sub=0;sub<mesh.subMeshCount;sub++){
+                    var input=source.GetTriangles(sub);triangles+=input.Length/3;var kept=new List<int>(input.Length);
+                    var authoredMaterials=renderer.sharedMaterials;string materialName=sub<authoredMaterials.Length && authoredMaterials[sub]?authoredMaterials[sub].name:"";
+                    if(materialName.IndexOf("head",StringComparison.OrdinalIgnoreCase)>=0 || materialName.IndexOf("helmet",StringComparison.OrdinalIgnoreCase)>=0 || materialName.IndexOf("opacity",StringComparison.OrdinalIgnoreCase)>=0){removedHead+=input.Length/3;mesh.SetTriangles(kept,sub,false);continue;}
+                    if(materialName.IndexOf("tools",StringComparison.OrdinalIgnoreCase)>=0){mesh.SetTriangles(kept,sub,false);continue;}
+                    for(int i=0;i+2<input.Length;i+=3){
+                        int a=VertexGroup(input[i]),b=VertexGroup(input[i+1]),c=VertexGroup(input[i+2]);int g=a!=0?a:b!=0?b:c;
+                        if(g!=0){if(g==1)removedHead++;else if(g==2)removedLeft++;else removedRight++;continue;}
+                        kept.Add(input[i]);kept.Add(input[i+1]);kept.Add(input[i+2]);
+                    }
+                    mesh.SetTriangles(kept,sub,false);
+                }
+                renderer.sharedMesh=mesh;var slots=renderer.sharedMaterials;for(int i=0;i<slots.Length;i++)slots[i]=material;renderer.sharedMaterials=slots;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.updateWhenOffscreen=true;
+            }
+            if(triangles>16000 || removedHead==0 || removedLeft==0 || removedRight==0)
+                throw new InvalidOperationException("Body exceeds budget or first-person masking failed.");
+        }
+
+        public static RiggedWorkshopBody TryCreate(Transform parent)
+        {
+            var prefab=Resources.Load<GameObject>("Body/RocketboxWorker");if(!prefab){Debug.LogError("[Foundation] Worker body asset missing.");return null;}
+            // Build under a temporary parent so any failed import remains invisible and does not block tracking.
+            var staging=new GameObject("Body import staging");staging.SetActive(false);staging.transform.SetParent(parent,false);
+            try{var body=new RiggedWorkshopBody(staging.transform,prefab);body.model.SetParent(parent,false);UnityEngine.Object.Destroy(staging);return body;}
+            catch(Exception e){Debug.LogError("[Foundation] Worker body unavailable: "+e.Message);UnityEngine.Object.Destroy(staging);return null;}
+        }
+        public void SetVisible(bool visible){if(instance && instance.activeSelf!=visible)instance.SetActive(visible);}
+#if FOUNDATION_CREW_TEST
+        public Vector3 TestWrist(bool left)=>wrist[left?0:1].position;
+#endif
+
+        public void Pose(float eyeHeight,float calibratedHeight,bool seated,Vector3 leftWrist,Vector3 rightWrist,bool leftTracked,bool rightTracked)
+        {
+            for(int i=0;i<transforms.Length;i++){transforms[i].localRotation=restRotation[i];transforms[i].localPosition=restPosition[i];}
+            float scale=Mathf.Clamp(calibratedHeight/(seated?1.18f:1.65f),.74f,1.20f);
+            model.localScale=modelScale*scale;
+            model.localPosition+=Vector3.up*Mathf.Clamp(eyeHeight-restEyeHeight*scale,-.80f,.25f);
+            for(int i=0;i<2;i++){
+                bool tracked=i==0?leftTracked:rightTracked;
+                if(tracked)AimChain(upperArm[i],forearm[i],wrist[i],i==0?leftWrist:rightWrist,model.TransformDirection(new Vector3(i==0?-.5f:.5f,-.8f,-.3f)));
+                var hip=thigh[i].position;var target=model.parent.TransformPoint(new Vector3(i==0?-.13f:.13f,.10f,seated?.29f:.04f));
+                AimChain(thigh[i],shin[i],foot[i],target,model.parent.forward);
+            }
+        }
+        static void AimChain(Transform upper,Transform lower,Transform end,Vector3 goal,Vector3 preferredBend)
+        {
+            Vector3 a=upper.position,b=lower.position,c=end.position;float l1=Vector3.Distance(a,b),l2=Vector3.Distance(b,c);
+            if(l1<.02f||l2<.02f)return;
+            Vector3 to=goal-a;float distance=to.magnitude;if(distance<.001f)return;
+            Vector3 axis=to/distance;distance=Mathf.Clamp(distance,Mathf.Abs(l1-l2)+.001f,l1+l2-.005f);
+            var bend=Vector3.ProjectOnPlane(preferredBend,axis);if(bend.sqrMagnitude<.0001f)bend=Vector3.ProjectOnPlane(Vector3.up,axis);
+            if(bend.sqrMagnitude<.0001f)return;bend.Normalize();
+            float along=(l1*l1-l2*l2+distance*distance)/(2f*distance);
+            Vector3 elbow=a+axis*along+bend*Mathf.Sqrt(Mathf.Max(0,l1*l1-along*along));
+            upper.rotation=Quaternion.FromToRotation(b-a,elbow-a)*upper.rotation;
+            b=lower.position;c=end.position;var target=a+axis*distance;
+            if((c-b).sqrMagnitude>.0001f && (target-b).sqrMagnitude>.0001f)
+                lower.rotation=Quaternion.FromToRotation(c-b,target-b)*lower.rotation;
+        }
+    }
+}

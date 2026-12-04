@@ -1,0 +1,305 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Freezer.Foundation
+{
+    public sealed partial class FoundationWorld : MonoBehaviour
+    {
+        readonly System.Collections.Generic.List<Light> lamps=new();
+        GameObject shutterPanel;
+        bool lit=true;
+        Material dirt, concrete, wood, steel, brick, red, dark, cream;
+        TerrainData soil;
+        readonly System.Collections.Generic.Dictionary<string, Material> workshopMaterials = new();
+        static Texture2D WorkshopMap(string id, string name) =>
+            Resources.Load<Texture2D>("WorkshopModels/" + id + "/" + name);
+        Material Surface(string id, Color color, float gloss, float metal, Vector2 tiles)
+        {
+            if (workshopMaterials.TryGetValue(id, out var cached)) return cached;
+            var m = Mat(color, gloss);
+            m.name = id.Replace('_',' ');
+            m.SetFloat("_Metallic", metal);
+            var albedo = WorkshopMap(id, "Albedo");
+            if (albedo)
+            {
+                m.mainTexture = albedo;
+                m.mainTextureScale = tiles;
+                m.color = Color.white;
+            }
+            var normal = WorkshopMap(id, "Normal");
+            if (normal)
+            {
+                m.SetTexture("_BumpMap", normal);
+                m.SetFloat("_BumpScale", .78f);
+                m.EnableKeyword("_NORMALMAP");
+            }
+            var metalSmooth = WorkshopMap(id, "MetalSmooth");
+            if (metalSmooth)
+            {
+                m.SetTexture("_MetallicGlossMap", metalSmooth);
+                m.SetFloat("_GlossMapScale", 1f);
+                m.EnableKeyword("_METALLICGLOSSMAP");
+            }
+            var ao = WorkshopMap(id, "Occlusion");
+            if (ao)
+            {
+                m.SetTexture("_OcclusionMap", ao);
+                m.SetFloat("_OcclusionStrength", .72f);
+            }
+            workshopMaterials[id] = m;
+            return m;
+        }
+
+        bool PlaceImported(string id, Transform parent, Vector3 center, Vector3 maxSize, Quaternion rotation,
+            out Bounds fitted, bool fitExact=false, bool restOnBase=false)
+        {
+            fitted = default;
+            var asset = Resources.Load<GameObject>("WorkshopModels/" + id + "/Mesh");
+            if (!asset) return false;
+            var mount = new GameObject(id.Replace('_',' '));
+            mount.transform.SetParent(parent, false);
+            var item = Instantiate(asset, mount.transform, false);
+            item.name = "Licensed source mesh";
+            item.transform.localRotation = rotation * item.transform.localRotation;
+            var renderers = item.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0)
+            {
+                Destroy(mount); return false;
+            }
+            // Project each imported renderer's local bounds into model space. This
+            // also handles prop part offsets and the native FBX axis correction.
+            bool found=false;
+            Bounds Measure()
+            {
+                found=false;Bounds bounds=default;
+                foreach(var renderer in renderers)
+                {
+                    var b=renderer.localBounds;if(b.size.sqrMagnitude<1e-10f)continue;
+                    for(int corner=0;corner<8;corner++)
+                    {
+                        var delta=Vector3.Scale(b.extents,new Vector3((corner&1)==0?-1:1,(corner&2)==0?-1:1,(corner&4)==0?-1:1));
+                        var point=mount.transform.InverseTransformPoint(renderer.transform.TransformPoint(b.center+delta));
+                        if(found)bounds.Encapsulate(point);else {bounds=new Bounds(point,Vector3.zero);found=true;}
+                    }
+                }
+                return bounds;
+            }
+            var shape=Measure();
+            if(!found || shape.size.sqrMagnitude<1e-9f){Destroy(mount);return false;}
+            // Keep the hand-held pencil aligned with the existing local-Y grip, regardless
+            // of which axis the original FBX exporter used for its long dimension.
+            if(id=="workshop_pencil")
+            {
+                var pencilSize=shape.size;
+                var axis=pencilSize.x>pencilSize.y && pencilSize.x>pencilSize.z?Vector3.right:pencilSize.z>pencilSize.y?Vector3.forward:Vector3.up;
+                if(axis!=Vector3.up){item.transform.localRotation=Quaternion.FromToRotation(axis,Vector3.up)*item.transform.localRotation;shape=Measure();}
+                if(!found || shape.size.sqrMagnitude<1e-9f){Destroy(mount);return false;}
+            }
+            float f = Mathf.Min(maxSize.x/Mathf.Max(.001f,shape.size.x),
+                maxSize.y/Mathf.Max(.001f,shape.size.y),maxSize.z/Mathf.Max(.001f,shape.size.z));
+            var scale = fitExact ? new Vector3(maxSize.x/Mathf.Max(.001f,shape.size.x),maxSize.y/Mathf.Max(.001f,shape.size.y),maxSize.z/Mathf.Max(.001f,shape.size.z)) : Vector3.one * f;
+            var size=Vector3.Scale(shape.size,scale);
+            if(restOnBase)center.y+=size.y*.5f;
+            mount.transform.localScale=scale;
+            mount.transform.localPosition=center-Vector3.Scale(shape.center,scale);
+            fitted=new Bounds(center,size);
+            var material = Surface(id,new Color(.45f,.40f,.37f),.34f,.2f,Vector2.one);
+            foreach (var renderer in renderers)
+            {
+                var slots = renderer.sharedMaterials;
+                for (int i=0;i<slots.Length;i++) slots[i]=material;
+                renderer.sharedMaterials = slots;
+                renderer.lightProbeUsage = LightProbeUsage.Off;
+                renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            }
+            foreach (var collider in mount.GetComponentsInChildren<Collider>(true))
+            {
+                collider.enabled=false;
+                Destroy(collider);
+            }
+            return true;
+        }
+
+        bool ImportedFixture(string id, Vector3 basePosition, Vector3 size, float yaw=0, bool exact=false)
+        {
+            return PlaceImported(id,null,basePosition,size,Quaternion.Euler(0,yaw,0),out _,exact,true);
+        }
+
+        Vector3 groundOrigin = new(-40, -2, -38);
+        readonly Color White = new(.96f, .97f, .98f);
+        Material Mat(Color color, float gloss = .12f)
+        {
+            var shader = Shader.Find("Standard");
+            var m = new Material(shader) { color = color };
+            m.SetFloat("_Glossiness", gloss);
+            return m;
+        }
+        GameObject Box(string name, Vector3 p, Vector3 size, Material m, Transform parent = null, bool collider = true)
+        {
+            var o = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            o.name = name;
+            if (parent) o.transform.SetParent(parent, false);
+            o.transform.localPosition = p;
+            o.transform.localScale = size;
+            o.GetComponent<Renderer>().sharedMaterial = m;
+            if (!collider) Destroy(o.GetComponent<Collider>());
+            return o;
+        }
+        void Button(string caption, Vector3 p, System.Action action, float width = .52f, float height = .19f, float yaw = 0)
+        {
+            var o = Box(caption, p, new(width, height, .07f), dark);
+            o.transform.rotation=Quaternion.Euler(0,yaw,0);
+            var b = o.AddComponent<SiteAction>(); b.Caption = caption; b.Run = action;
+            StyleWorkshopButtonUI(o,caption);
+        }
+        void BuildWorkshop()
+        {
+            dirt = Mat(new(.32f,.235f,.15f));
+            concrete = Surface("concrete_floor_worn_001",new(.43f,.44f,.42f),.16f,0,new Vector2(3.5f,3.5f));
+            wood = Surface("plywood",new(.73f,.54f,.33f),.19f,0,Vector2.one);
+            wood.color=new(1.12f,1.06f,.95f);wood.SetFloat("_GlossMapScale",.30f);
+            steel = Surface("metal_plate",new(.26f,.29f,.30f),.43f,.65f,Vector2.one);
+            brick = Mat(new(.53f,.265f,.18f));
+            red = Mat(new(.48f,.085f,.065f),.32f);
+            dark = Mat(new(.065f,.085f,.098f));
+            cream = Mat(new(.91f,.86f,.71f));
+            soil = new TerrainData { heightmapResolution = 257, size = new Vector3(80,4,80) };
+            var heights = new float[257,257];
+            for(var z=0;z<257;z++) for(var x=0;x<257;x++) heights[z,x]=.5f;
+            soil.SetHeights(0,0,heights);
+            var land = Terrain.CreateTerrainGameObject(soil);
+            land.name="Diggable dirt"; land.transform.position=groundOrigin;
+            var terrain = land.GetComponent<Terrain>();
+            var soilMat = new Material(Shader.Find("Nature/Terrain/Standard"));
+            var pixels = new Texture2D(32,32);
+            for(int y=0;y<32;y++) for(int x=0;x<32;x++)
+                pixels.SetPixel(x,y,dirt.color*(.85f + .3f*Mathf.PerlinNoise(x*.37f,y*.33f)));
+            pixels.Apply();
+            var soilAlbedo = WorkshopMap("workshop_yard","Albedo");
+            var soilNormal = WorkshopMap("brown_mud_dry","Normal");
+            soil.terrainLayers = new[] { new TerrainLayer
+            {
+                diffuseTexture = soilAlbedo ? soilAlbedo : pixels,
+                normalMapTexture = soilNormal,
+                normalScale = .72f,
+                tileSize = new Vector2(3.0f,3.0f)
+            } };
+            if (soilAlbedo) Destroy(pixels);
+            terrain.materialTemplate=soilMat; terrain.heightmapPixelError=8;
+            BuildGarageInterior();
+        }
+
+        Mesh timberBeamMesh;
+        MaterialPropertyBlock timberUV;
+        void FitStockGrain(GameObject shape,Vector3 size,string stockId)
+        {
+            var filter=shape.GetComponent<MeshFilter>();
+            if(!timberBeamMesh)
+            {
+                // Keep one shared mesh for every loose or cut piece. On the top
+                // and long sides, U follows local X (the construction length).
+                timberBeamMesh=Instantiate(filter.sharedMesh);
+                timberBeamMesh.name="Timber, longitudinal grain";
+                var points=timberBeamMesh.vertices;
+                var normals=timberBeamMesh.normals;
+                var uv=new Vector2[points.Length];
+                for(int i=0;i<points.Length;i++)
+                {
+                    var p=points[i]+Vector3.one*.5f;
+                    uv[i]=Mathf.Abs(normals[i].x)>.7f ? new(p.z*.095f,p.y):
+                        new(p.x,Mathf.Abs(normals[i].y)>.7f?p.z:p.y);
+                }
+                timberBeamMesh.uv=uv;timberBeamMesh.RecalculateTangents();
+            }
+            filter.sharedMesh=timberBeamMesh;
+            // Stock IDs survive splitting, saving and network synchronization.
+            uint seed=0;
+            foreach(char c in stockId)seed=unchecked(31u*seed+c);
+            timberUV??=new MaterialPropertyBlock();
+            timberUV.SetVector("_MainTex_ST",new Vector4(size.x*.73f,Mathf.Max(size.y,size.z)*.73f,
+                (seed&255)/256f,((seed>>8)&255)/256f));
+            shape.GetComponent<MeshRenderer>().SetPropertyBlock(timberUV);
+        }
+
+        void BuildTool(ToolKind kind, Vector3 p)
+        {
+            var o=new GameObject(kind.ToString()); o.transform.position=p;
+            var t=o.AddComponent<SiteObject>(); t.IsTool=true; t.Tool=kind;
+            t.HomePosition=p; t.HomeRotation=Quaternion.identity;
+            string model = null;
+            Vector3 center=Vector3.zero, dimensions=Vector3.one, angles=Vector3.zero;
+            switch(kind)
+            {
+                case ToolKind.Pencil:
+                    model="workshop_pencil"; center=Vector3.zero; dimensions=new(.035f,.20f,.035f); break;
+                case ToolKind.UtilityKnife:
+                    model="utility_knife"; center=Vector3.zero; dimensions=new(.18f,.06f,.04f); break;
+                case ToolKind.Hammer:
+                    model="cross_pein_hammer"; center=new(0,.058f,0);
+                    dimensions=new(.16f,.31f,.066f); break;
+                case ToolKind.HandSaw:
+                    model="handsaw_wood"; center=new(.057f,0,0);
+                    dimensions=new(.55f,.18f,.058f); angles=new(0,-90,0); break;
+                case ToolKind.Shovel:
+                    model="rusted_spade_01"; center=new(0,0,0);
+                    dimensions=new(.27f,1.19f,.075f); break;
+                case ToolKind.Trowel:
+                    model="trowel_01"; center=new(0,.004f,.014f);
+                    dimensions=new(.18f,.095f,.33f); break;
+                case ToolKind.Drill:
+                    model="vintage_hand_drill"; center=new(0,.036f,.016f);
+                    dimensions=new(.17f,.14f,.37f); angles=new(-90,0,0); break;
+            }
+            if (model != null && PlaceImported(model,o.transform,center,dimensions,Quaternion.Euler(angles),out var fitted))
+            {
+                var box=o.AddComponent<BoxCollider>();
+                box.center=fitted.center;
+                box.size=Vector3.Max(fitted.size,new Vector3(.035f,.035f,.035f));
+                t.Body=o.AddComponent<Rigidbody>(); t.Body.isKinematic=true;
+                tools.Add(t);
+                return;
+            }
+            // Never put fabricated pencil or utility knife geometry in the player's hand.
+            if(kind==ToolKind.UtilityKnife || kind==ToolKind.Pencil){Destroy(o);return;}
+            // Geometry fallback for an editable project that hasn't restored its asset pack.
+            void Part(string n,Vector3 offset,Vector3 size,Material m) => Box(n,offset,size,m,o.transform);
+            switch(kind)
+            {
+                case ToolKind.Hammer:
+                    Part("Ash handle",Vector3.zero,new(.033f,.25f,.028f),wood);
+                    Part("Hammer head",new(0,.14f,0),new(.18f,.055f,.065f),steel); break;
+                case ToolKind.Pencil:
+                    Part("Carpenter pencil",Vector3.zero,new(.025f,.19f,.015f),red);
+                    Part("Graphite",new(0,.104f,0),new(.012f,.025f,.009f),dark); break;
+                case ToolKind.HandSaw:
+                    Part("Handle",new(-.16f,0,0),new(.105f,.14f,.043f),wood);
+                    Part("Blade",new(.05f,-.01f,0),new(.35f,.08f,.012f),steel); break;
+                case ToolKind.Shovel:
+                    Part("Long wooden shaft",Vector3.zero,new(.04f,.96f,.04f),wood);
+                    Part("Spade",new(0,-.53f,0),new(.25f,.29f,.055f),steel);
+                    Part("Top grip",new(0,.52f,0),new(.16f,.06f,.09f),dark); break;
+                case ToolKind.Welder:
+                    Part("Handle",Vector3.zero,new(.11f,.11f,.045f),red);
+                    Part("Nozzle",new(0,.046f,.075f),new(.035f,.035f,.12f),steel); break;
+                case ToolKind.NailGun:
+                    Part("Framing tool body",new(0,.075f,0),new(.13f,.11f,.20f),red);
+                    Part("Grip",new(0,-.026f,-.055f),new(.064f,.14f,.064f),dark);
+                    Part("Fastener magazine",new(0,-.10f,.046f),new(.060f,.045f,.235f),steel);
+                    Part("Nose",new(0,.070f,.13f),new(.06f,.064f,.061f),steel); break;
+                case ToolKind.ConcreteBucket:
+                    Part("Builder bucket",Vector3.zero,new(.23f,.25f,.23f),red);
+                    Part("Grip",Vector3.up*.15f,new(.18f,.028f,.028f),steel); break;
+                case ToolKind.Trowel:
+                    Part("Grip",Vector3.back*.10f,new(.055f,.052f,.13f),wood);
+                    Part("Blade",Vector3.forward*.075f,new(.16f,.02f,.23f),steel); break;
+                default:
+                    Part("Body",Vector3.up*.045f,new(.095f,.075f,.18f),red);
+                    Part("Grip",Vector3.down*.03f,new(.065f,.14f,.075f),dark);
+                    Part("Bit",Vector3.forward*.124f+Vector3.up*.04f,new(.020f,.020f,.092f),steel); break;
+            }
+            t.Body=o.AddComponent<Rigidbody>(); t.Body.isKinematic=true;
+            tools.Add(t);
+        }
+    }
+}
+

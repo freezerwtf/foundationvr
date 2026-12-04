@@ -1,0 +1,6 @@
+Artist: Miodrag Sejic (DigitalN8m4r3). Godot XR Tools hand models and realistic skin texture.
+Licence: CC0 1.0 Universal. The original declaration and creation notes are adjacent.
+Source: https://github.com/GodotVR/godot-xr-tools/tree/6c6189bdfcdf855052ef1aeb9f3e0ec4c7a7eb60/addons/godot-xr-tools/hands
+Files: model/hand_l.gltf, model/hand_r.gltf, textures/caucasian_realistic_baseColor.png
+Upstream Git blobs: 65da8e5e86856a7315af009427444e7de00ecce7, 4b98f9f98cd48d75f5df59817d0f29ccc2a9afcb, 606b61556ddf13844a73270bbbe012b58885c410.
+The source glTFs are retained byte-for-byte with an .xrhand extension. The editor converts their handedness and bind frames for Unity skinning; the albedo is mipmapped and compressed for the target. No reference screenshot pixels are included.
