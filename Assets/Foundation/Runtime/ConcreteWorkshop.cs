@@ -239,6 +239,7 @@ namespace Freezer.Foundation
             var blade=tool?tool.GetComponent<BoxCollider>():null;
             if(!blade){trowelTarget=null;trowelScooping=false;return;}
             var tip=tool.transform.TransformPoint(blade.center+Vector3.forward*(blade.size.z*.35f));
+            if(hardwareXR && TransferPlaster(tool,tip)){trowelTarget=null;return;}
             if(TransferTrowelLoad(tool,tip)){trowelTarget=null;return;}
             PouredFooting target=null;Vector3 local=default;
             foreach(var footing in curingFootings){

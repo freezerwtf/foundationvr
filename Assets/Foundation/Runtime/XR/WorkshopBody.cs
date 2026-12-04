@@ -9,7 +9,7 @@ namespace Freezer.Foundation
         float calibratedHeight, deviceReference, rawHeadHeight;
         Transform suit;
         RiggedWorkshopBody riggedBody;
-        bool seated;
+        bool seated,titleFitConfirmed;
 
         public static Vector3 Facing(Quaternion rotation)
         {
@@ -22,33 +22,42 @@ namespace Freezer.Foundation
 
         void DrawHeight()
         {
-            Fill(menuPage,"Tailor's sheet",0,0,800,438,Paper);
-            BookText(menuPage,"Setup heading","Fit your work suit",28,22,525,61,42,PaperInk,true);
-            SheetButton(menuPage,"CLOSE","Put away",654,29,116,43,CloseMenuUI);
-            Fill(menuPage,"Rule",28,97,744,1,PaperRule);
-            BookText(menuPage,"Setup guide","Face forward in your usual working position.",28,114,736,65,29,PaperInk);
-            string summary=PlayerPrefs.HasKey(HeightPref)?(seated?"Seated":"Standing")+" � "+calibratedHeight.ToString("0.00")+" m eye level":"Choose a posture to set your eye level.";
-            BookText(menuPage,"Current fit",summary,29,182,738,42,22,Pencil);
-            SheetButton(menuPage,"SET STANDING","I work standing",28,248,350,63,()=>Fit(false),true);
-            SheetButton(menuPage,"SET SEATED","I work seated",402,248,368,63,()=>Fit(true),true);
-            Fill(menuPage,"Rule below",28,339,744,1,PaperRule);
-            SheetButton(menuPage,"PLAY","Shift book",28,358,245,58,()=>{menuTab=0;DrawMenuPage();});
-            SheetButton(menuPage,"RESET FIT","Reset fit",530,358,237,58,()=>{
-                PlayerPrefs.DeleteKey(HeightPref);PlayerPrefs.DeleteKey(SeatPref);PlayerPrefs.Save();
-                calibratedHeight=DefaultStandingHeight;seated=false;deviceReference=rawHeadHeight;
-                DrawMenuPage();AlertMenu("Fit cleared. Choose your current posture.");
-            });
+            bool required=atTitle && hardwareXR && !titleFitConfirmed;
+            Fill(menuPage,"Calibration frame",0,0,800,438,new Color32(67,77,76,255));
+            Fill(menuPage,"Calibration surface",2,2,796,434,UiInk);
+            Label(menuPage,"Setup step",required?"FOUNDATION  /  FIRST-PLAY SETUP":"FOUNDATION  /  PLAYER SETTINGS",30,17,620,26,14,UiGold,FontStyle.Bold);
+            Label(menuPage,"Setup heading","Height calibration",29,42,616,58,43,UiCream,FontStyle.Bold);
+            if(!required)
+                UiButton(menuPage,"BACK",653,31,116,42,()=>{menuTab=atTitle?0:3;DrawMenuPage();},display:"Back");
+            Fill(menuPage,"Section rule",30,108,740,1,UiRaised);
+            Label(menuPage,"Setup guide","Face forward in your normal playing position.",30,124,740,43,24,UiCream,FontStyle.Bold);
+            Label(menuPage,"Posture guide","Keep the headset level, then select how you will play.",30,165,740,32,19,UiMute);
+            UiButton(menuPage,"SET STANDING",30,224,354,65,()=>Fit(false),!titleFitConfirmed || !seated,display:"Standing");
+            UiButton(menuPage,"SET SEATED",416,224,354,65,()=>Fit(true),titleFitConfirmed && seated,display:"Seated");
+            Label(menuPage,"Standing hint","Set while standing upright.",32,293,354,30,16,UiMute);
+            Label(menuPage,"Seated hint","Set while sitting in your chair.",418,293,352,30,16,UiMute);
+            Fill(menuPage,"Footer rule",30,346,740,1,UiRaised);
+            string summary=required?"Choose a posture to continue.":PlayerPrefs.HasKey(HeightPref)?
+                "Current: "+(seated?"seated":"standing")+"  /  "+calibratedHeight.ToString("0.00")+" m eye level":
+                "No saved calibration.";
+            Label(menuPage,"Current fit",summary,30,364,555,42,18,UiMute);
+            if(!required)
+                UiButton(menuPage,"RESET FIT",613,360,157,45,()=>{
+                    PlayerPrefs.DeleteKey(HeightPref);PlayerPrefs.DeleteKey(SeatPref);PlayerPrefs.Save();
+                    titleFitConfirmed=false;calibratedHeight=DefaultStandingHeight;seated=false;deviceReference=rawHeadHeight;
+                    DrawMenuPage();AlertMenu("Calibration cleared. Select a posture to set it again.");
+                },display:"Reset height");
         }
 
         void Fit(bool sitting)
         {
             if(hardwareXR&&!poseReady){AlertMenu("Waiting for headset tracking.");return;}
-            seated=sitting;
+            seated=sitting;titleFitConfirmed=true;
             calibratedHeight=floorOrigin && hardwareXR ? Mathf.Clamp(rawHeadHeight,.45f,2.5f) : seated?1.18f:DefaultStandingHeight;
             deviceReference=rawHeadHeight;
             PlayerPrefs.SetFloat(HeightPref,calibratedHeight);PlayerPrefs.SetInt(SeatPref,seated?1:0);PlayerPrefs.Save();
             if(!hardwareXR)eyes.localPosition=Vector3.up*calibratedHeight;
-            menuTab=0;DrawMenuPage();menuNeedsPose=true;AlertMenu("Fit saved. Look down to see your suit.");
+            menuTab=atTitle?0:3;DrawMenuPage();menuNeedsPose=true;AlertMenu("Height calibrated.");
         }
 
         void BuildWorkSuit()

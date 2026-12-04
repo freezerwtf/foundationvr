@@ -62,6 +62,15 @@ namespace Freezer.Foundation
             Face(batch,d,h,g,c); Face(batch,a,b,f,e);
         }
 
+        public void Detail(Material finish,Mesh mesh,Vector3 centre,Vector3 size)
+        {
+            if(!surfaces.TryGetValue(finish,out var batch))surfaces.Add(finish,batch=new Faces());
+            int first=batch.Vertices.Count;
+            foreach(var p in mesh.vertices)batch.Vertices.Add(centre+Vector3.Scale(p,size));
+            batch.UVs.AddRange(mesh.uv);
+            foreach(int i in mesh.triangles)batch.Indices.Add(first+i);
+        }
+
         public void FrontPlate(Material finish, Vector3 centre, float width, float height)
         {
             if (!surfaces.TryGetValue(finish,out var batch)) surfaces.Add(finish,batch=new Faces{LongGrain=finish.name=="Cut timber"});

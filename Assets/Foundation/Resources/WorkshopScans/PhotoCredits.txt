@@ -1,0 +1,11 @@
+Foundation photographic environment assets (CC0 1.0)
+
+WorkshopSky.jpg: Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal (photography) and Jarod Guest (sky edit), Poly Haven. Published equirectangular tonemapped JPG resized to 2048 x 1024 for Quest.
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/kloofendal_48d_partly_cloudy_puresky.jpg
+
+ClayBrick.jpg: Red Brick, Rob Tuytel, Poly Haven. The 1K photograph-based diffuse map was cropped inside an individual brick (no mortar) and resized to 256 x 128. Original 1K diffuse JPG MD5: 269e69449755abd1ede473e634b670e7.
+https://polyhaven.com/a/red_brick
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/red_brick/red_brick_diff_1k.jpg
+
+Both catalog pages list CC0. https://polyhaven.com/license

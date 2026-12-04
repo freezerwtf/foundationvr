@@ -25,6 +25,12 @@ namespace Freezer.Foundation
             var importedRenderers=instance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if(importedRenderers.Length==0)throw new InvalidOperationException("Body has no skinned renderer.");
             string Normalize(string name)=>name.Replace(" ","").Replace(":","").Replace("_","");
+            bool FacePart(string name){
+                var n=Normalize(name);
+                foreach(var token in new[]{"head","helmet","beard","facial","hair","eyelash","eyebrow","opacity"})
+                    if(n.IndexOf(token,StringComparison.OrdinalIgnoreCase)>=0)return true;
+                return false;
+            }
             Transform Find(string name,string alternate=null){
                 foreach(var renderer in importedRenderers)foreach(var bone in renderer.bones){
                     if(!bone)continue;string n=Normalize(bone.name);
@@ -33,6 +39,10 @@ namespace Freezer.Foundation
                 throw new InvalidOperationException("Body bone missing: "+name);
             }
             head=Find("Head");hips=Find("Hips","Pelvis");
+            foreach(var accessory in instance.GetComponentsInChildren<MeshRenderer>(true))
+                if(accessory.transform==head || accessory.transform.IsChildOf(head) ||
+                   FacePart(accessory.name) || Array.Exists(accessory.sharedMaterials,m=>m && FacePart(m.name)))
+                    accessory.enabled=false;
             foreach(int i in new[]{0,1}){
                 string side=i==0?"Left":"Right";
                 string shortSide=i==0?"L":"R";
@@ -60,7 +70,7 @@ namespace Freezer.Foundation
                 }
                 int VertexGroup(int v){
                     var w=weights[v];
-                    int Pick(int index,float weight)=>weight>.10f && index>=0 && index<excluded.Length && excluded[index]?group[index]:0;
+                    int Pick(int index,float weight)=>index>=0 && index<excluded.Length && excluded[index] && weight>(group[index]==1?.01f:.10f)?group[index]:0;
                     int result=Pick(w.boneIndex0,w.weight0);if(result!=0)return result;
                     result=Pick(w.boneIndex1,w.weight1);if(result!=0)return result;
                     result=Pick(w.boneIndex2,w.weight2);return result!=0?result:Pick(w.boneIndex3,w.weight3);
@@ -69,7 +79,7 @@ namespace Freezer.Foundation
                 for(int sub=0;sub<mesh.subMeshCount;sub++){
                     var input=source.GetTriangles(sub);triangles+=input.Length/3;var kept=new List<int>(input.Length);
                     var authoredMaterials=renderer.sharedMaterials;string materialName=sub<authoredMaterials.Length && authoredMaterials[sub]?authoredMaterials[sub].name:"";
-                    if(materialName.IndexOf("head",StringComparison.OrdinalIgnoreCase)>=0 || materialName.IndexOf("helmet",StringComparison.OrdinalIgnoreCase)>=0 || materialName.IndexOf("opacity",StringComparison.OrdinalIgnoreCase)>=0){removedHead+=input.Length/3;mesh.SetTriangles(kept,sub,false);continue;}
+                    if(FacePart(materialName) || FacePart(renderer.name)){removedHead+=input.Length/3;mesh.SetTriangles(kept,sub,false);continue;}
                     if(materialName.IndexOf("tools",StringComparison.OrdinalIgnoreCase)>=0){mesh.SetTriangles(kept,sub,false);continue;}
                     for(int i=0;i+2<input.Length;i+=3){
                         int a=VertexGroup(input[i]),b=VertexGroup(input[i+1]),c=VertexGroup(input[i+2]);int g=a!=0?a:b!=0?b:c;
@@ -103,20 +113,31 @@ namespace Freezer.Foundation
             for(int i=0;i<transforms.Length;i++){transforms[i].localRotation=restRotation[i];transforms[i].localPosition=restPosition[i];}
             float scale=Mathf.Clamp(calibratedHeight/(seated?1.18f:1.65f),.74f,1.20f);
             model.localScale=modelScale*scale;
-            model.localPosition+=Vector3.up*Mathf.Clamp(eyeHeight-restEyeHeight*scale,-.80f,.25f);
+            // Leave the feet over the floor during a deep lean. The real HMD continues
+            // tracking freely while the visual pelvis has a finite crouch range.
+            float eyeDelta=eyeHeight-restEyeHeight*scale;
+            float crouch=Mathf.Clamp01(-eyeDelta/(.62f*scale));
+            float pelvisDrop=seated?Mathf.Clamp(eyeDelta,-.27f,.17f):Mathf.Clamp(eyeDelta,-.36f*scale,.22f);
+            model.localPosition+=Vector3.up*pelvisDrop-Vector3.forward*(seated?0:.16f*crouch);
             for(int i=0;i<2;i++){
                 bool tracked=i==0?leftTracked:rightTracked;
                 if(tracked)AimChain(upperArm[i],forearm[i],wrist[i],i==0?leftWrist:rightWrist,model.TransformDirection(new Vector3(i==0?-.5f:.5f,-.8f,-.3f)));
-                var hip=thigh[i].position;var target=model.parent.TransformPoint(new Vector3(i==0?-.13f:.13f,.10f,seated?.29f:.04f));
-                AimChain(thigh[i],shin[i],foot[i],target,model.parent.forward);
+                float side=i==0?-1f:1f;
+                var parent=model.parent;
+                var target=parent.TransformPoint(new Vector3(side*.13f*scale,.10f,seated?.32f:.055f));
+                var kneePole=(parent.forward+parent.right*(side*.17f)).normalized;
+                Quaternion uprightFoot=foot[i].rotation;
+                AimChain(thigh[i],shin[i],foot[i],target,kneePole,.66f);
+                foot[i].rotation=uprightFoot;
             }
         }
-        static void AimChain(Transform upper,Transform lower,Transform end,Vector3 goal,Vector3 preferredBend)
+        static void AimChain(Transform upper,Transform lower,Transform end,Vector3 goal,Vector3 preferredBend,float minimumReach=0f)
         {
             Vector3 a=upper.position,b=lower.position,c=end.position;float l1=Vector3.Distance(a,b),l2=Vector3.Distance(b,c);
             if(l1<.02f||l2<.02f)return;
             Vector3 to=goal-a;float distance=to.magnitude;if(distance<.001f)return;
-            Vector3 axis=to/distance;distance=Mathf.Clamp(distance,Mathf.Abs(l1-l2)+.001f,l1+l2-.005f);
+            Vector3 axis=to/distance;
+            distance=Mathf.Clamp(distance,Mathf.Max(Mathf.Abs(l1-l2)+.001f,(l1+l2)*minimumReach),l1+l2-.005f);
             var bend=Vector3.ProjectOnPlane(preferredBend,axis);if(bend.sqrMagnitude<.0001f)bend=Vector3.ProjectOnPlane(Vector3.up,axis);
             if(bend.sqrMagnitude<.0001f)return;bend.Normalize();
             float along=(l1*l1-l2*l2+distance*distance)/(2f*distance);

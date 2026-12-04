@@ -36,20 +36,29 @@ namespace Freezer.Foundation
         }
         void DrawFootingGuide()
         {
-            Fill(menuPage,"Worksheet",0,0,800,438,Paper);
-            BookText(menuPage,"Title","Pour a footing",28,17,566,62,44,PaperInk,true);
-            SheetButton(menuPage,"BACK","Shift book",620,23,151,46,()=>{menuTab=0;DrawMenuPage();});
-            Fill(menuPage,"Rule",27,86,746,2,PaperInk);
-            BookText(menuPage,"Measures","10 kg cement   /   40 kg ballast   /   5 L water",28,103,744,45,30,PaperInk,true);
-            BookText(menuPage,"One batch","One powder measure, two scoops of sand and gravel, two doses of water.",30,155,735,46,21,Pencil);
-            BookText(menuPage,"Method","Dig outside. Start the drum. Grip the handles and wheel the outlet above the cut. Turn the tilt wheel to pour.",30,207,735,72,23,PaperInk);
-            BookText(menuPage,"Site timing","In this workshop the mix sets in 8 seconds and cures in 32. Inspect the footing, then drill to anchor timber or steel.",30,282,735,68,21,Pencil);
-            Fill(menuPage,"Footer rule",27,354,746,1,PaperRule);
-            if(CrewGuest)SheetButton(menuPage,"RETURN TO SITE","Return to site",28,371,290,53,CloseMenuUI,true);
-            else{
-                SheetButton(menuPage,"START POUR GUIDE",concreteGuideStep>0?"Continue practice":"Practise on site",28,371,292,53,BeginConcreteGuide,true);
-                if(concreteGuideStep>0)SheetButton(menuPage,"END POUR GUIDE","Finish practice",383,371,294,53,()=>{EndConcreteGuide();CloseMenuUI();});
+            Fill(menuPage,"Mixer guide frame",0,0,800,438,new Color32(67,77,76,255));
+            Fill(menuPage,"Mixer guide surface",2,2,796,434,UiInk);
+            Label(menuPage,"Guide eyebrow","FOUNDATION  /  WORKSHOP GUIDE",28,15,590,26,14,UiGold,FontStyle.Bold);
+            Label(menuPage,"Title","Use the cement mixer",27,39,609,60,39,UiCream,FontStyle.Bold);
+            UiButton(menuPage,"BACK",650,30,121,43,()=>{menuTab=0;DrawMenuPage();},display:"Back");
+            Fill(menuPage,"Recipe plate",27,106,746,42,UiRaised);
+            Label(menuPage,"Measures","ONE BATCH: 10 kg cement  /  40 kg ballast  /  5 L water",41,109,718,36,20,UiCream,FontStyle.Bold);
+            void StepCard(int row,string heading,string first,string second)
+            {
+                int y=156+row*65;
+                Fill(menuPage,"Step panel",27,y,746,61,UiSurface);
+                Label(menuPage,"Step number",(row+1).ToString("00"),40,y+6,40,39,22,UiGold,FontStyle.Bold);
+                Label(menuPage,"Step heading",heading,91,y+3,161,47,19,UiCream,FontStyle.Bold);
+                Label(menuPage,"Step instruction",first,250,y+4,507,24,16,UiCream);
+                Label(menuPage,"Step detail",second,250,y+29,507,25,16,UiMute);
             }
+            StepCard(0,"Load the drum","Tip one cement bag and a full gravel bucket into the mouth.","Add 5 L from the watering can: two 2.5 L doses.");
+            StepCard(1,"Start and roll","Push the motor switch with an empty hand. Mix for 5 s.","Grip the rear handle and walk to wheel the mixer.");
+            StepCard(2,"Pour and cure","Grip the side wheel and pull down. Tip over a hole or bucket.","Concrete sets in 8 s and cures in 32 s of play.");
+            if(CrewGuest)
+                Label(menuPage,"Guest footer","Ask your host to load and pour the mixer.",28,372,718,37,17,UiMute);
+            else
+                Label(menuPage,"Bucket footer","Hold a bucket upright at the spout, then tip it to pour or scoop with a trowel.",28,372,742,39,16,UiMute);
         }
     }
 }

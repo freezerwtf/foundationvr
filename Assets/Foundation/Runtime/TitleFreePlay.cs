@@ -46,11 +46,11 @@ namespace Freezer.Foundation
         void ShowTitleScene(bool show)
         {
             if(show){
-                CaptureTitleBackdrop();
+                if(!hardwareXR)CaptureTitleBackdrop();
                 worldCameraMask=view.cullingMask;
                 worldCameraClear=view.clearFlags;
                 worldCameraColor=view.backgroundColor;
-                view.cullingMask=1<<31;
+                view.cullingMask=hardwareXR?(worldCameraMask|(1<<31)):((1<<31)|(1<<30));
                 view.clearFlags=CameraClearFlags.SolidColor;
                 view.backgroundColor=new Color(.045f,.06f,.065f);
             }else{
@@ -62,9 +62,11 @@ namespace Freezer.Foundation
 
         void DrawTitle()
         {
+            if(!introComplete){DrawStudioIntro();return;}
+            if(hardwareXR && !titleFitConfirmed){DrawHeight();return;}
             var backdrop=UiRect(menuPage,"Title workshop backdrop",-500,-300,1800,1100).gameObject.AddComponent<RawImage>();
-            backdrop.texture=titleBackdropTexture;backdrop.raycastTarget=false;
-            Fill(menuPage,"Full view shade",-500,-300,1800,1100,new Color32(14,19,20,125));
+            backdrop.texture=titleBackdropTexture;backdrop.raycastTarget=false;backdrop.enabled=!hardwareXR;
+            Fill(menuPage,"Full view shade",-500,-300,1800,1100,new Color32(14,19,20,(byte)(hardwareXR?15:125)));
             Fill(menuPage,"Title gradient",-500,-300,1000,1100,new Color32(14,19,20,205));
             Label(menuPage,"Title","FOUNDATION",-180,35,650,86,65,UiCream,FontStyle.Bold);
             Label(menuPage,"Subtitle","BUILD YOUR OWN WORLD",-177,124,600,40,19,UiMute);
@@ -82,51 +84,67 @@ namespace Freezer.Foundation
             Label(menuPage,"Pause heading","Paused",268,92,260,52,32,UiCream,FontStyle.Bold);
             UiButton(menuPage,"RESUME",268,135,264,43,CloseMenuUI,true,display:"Resume");
 
+            UiButton(menuPage,"FOOTING GUIDE",268,184,264,43,()=>{menuTab=11;DrawMenuPage();},display:"Mixer guide");
             UiButton(menuPage,"ONLINE",268,233,264,43,OpenCrew,display:"Online room");
             UiButton(menuPage,"OPTIONS",268,282,264,43,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
             UiButton(menuPage,"MAIN MENU",268,331,264,43,ReturnToTitle,display:"Save and return");
         }
 
+        int spawnCategory;
+        static readonly string[] SpawnGroups={"Wood","Metal","Bricks & Blocks","Concrete","Drywall","Tools","Props","Other"};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13},new[]{1,10,14},new[]{2},new[]{4,6,8},new[]{3,15},new int[0],new[]{9},new[]{5,7,11}};
+        void SelectSpawnCategory(int category)
+        {
+            spawnCategory=category;showSpawnTools=category==5;
+            spawnSelected=false;ClearSpawnGhost();DrawMenuPage();
+        }
         void DrawMaterials()
         {
-            Fill(menuPage,"Spawn panel",0,0,800,438,UiInk);
-            Label(menuPage,"Spawn heading","Spawn Items",24,14,545,51,34,UiCream,FontStyle.Bold);
-            UiButton(menuPage,"CLOSE",655,20,116,42,CloseSpawnPalette,display:"Close");
-            string[] names={"Wood","Metal","Brick","Drywall","Cement","Nails","Water","Screws","Gravel","Stake","Sheet metal","Paint"};
-            int displayed=0;
-            for(int i=0;i<names.Length;i++){
-                if(CrewGuest && !CrewMaterialAllowed(i,0))continue;
-                if(i==4 && !Resources.Load<GameObject>("WorkshopModels/cement_bag/Mesh"))continue;
-                if(i==6 && !Resources.Load<GameObject>("WorkshopModels/watering_can_metal_01/Mesh"))continue;
-                if((i==8 || i==11) && !Resources.Load<GameObject>("WorkshopModels/concrete_bucket/Mesh"))continue;
-                int index=i;
-                UiButton(menuPage,"MATERIAL "+i,25,72+(displayed++)*24,190,22,()=>{showSpawnTools=false;SelectSpawnMaterial(index,0);DrawMenuPage();},!showSpawnTools && spawnSelected && materialKind==i,display:names[i]);
+            Fill(menuPage,"Spawn border",0,0,800,438,new Color32(91,138,153,245));
+            Fill(menuPage,"Spawn panel",2,2,796,434,UiInk);
+            Fill(menuPage,"Category rail",12,60,206,361,new Color32(27,30,31,255));
+            Label(menuPage,"Spawn heading","Spawn Items",20,9,545,46,30,UiCream,FontStyle.Bold);
+            UiButton(menuPage,"CLOSE",681,13,98,36,CloseSpawnPalette,display:"Close");
+            for(int category=0;category<SpawnGroups.Length;category++){
+                if(CrewGuest && (category==5 || !SpawnGroupItems[category].Any(i=>CrewMaterialAllowed(i,0))))continue;
+                int selected=category;
+                UiButton(menuPage,category==5?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
+                    ()=>SelectSpawnCategory(selected),spawnCategory==category,display:SpawnGroups[category]);
             }
-            if(!CrewGuest)UiButton(menuPage,"TOOLS",25,373,190,38,()=>{showSpawnTools=true;spawnSelected=false;ClearSpawnGhost();DrawMenuPage();},showSpawnTools,display:"Tools");
-            Label(menuPage,"Category",showSpawnTools?"Tools":names[materialKind],244,80,480,38,25,UiCream,FontStyle.Bold);
+            string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster"};
+            Label(menuPage,"Category",SpawnGroups[spawnCategory],239,57,520,40,24,UiCream,FontStyle.Bold);
             if(showSpawnTools){
-                if(!CrewGuest){
-                    int slot=0;
-                    foreach(var kind in PaletteToolKinds){
-                        if(!tools.Any(t=>t && t.PaletteManaged && t.Tool==kind))continue;
-                        var selected=kind;int x=244+(slot%3)*169,y=124+(slot/3)*47;slot++;
-                        string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.ConcreteBucket?"Concrete bucket":kind==ToolKind.NailGun?"Nailer":kind==ToolKind.Welder?"Welding torch":kind.ToString();
-                        string id=kind==ToolKind.UtilityKnife?"TOOL UTILITY KNIFE":"TOOL "+kind.ToString().ToUpperInvariant();
-                        UiButton(menuPage,id,x,y,155,40,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
-                    }
-                }else Label(menuPage,"Tool note","The host places the shared tools.",244,150,510,48,18,UiMute);
-            }else if(materialKind<2 || materialKind==10 || materialKind==11){
-                string[] sizes=materialKind==11?new[]{"Linen","Workshop green","Oxide red"}:materialKind==10?new[]{"0.65 x 0.45 m","1.2 x 0.6 m","1.8 x 0.9 m"}:new[]{"0.6 m","1.2 m","1.6 m"};
-                for(int i=0;i<sizes.Length;i++){
-                    int index=i;
-                    UiButton(menuPage,"LENGTH "+i,244+i*163,139,150,72,()=>{SelectSpawnMaterial(materialKind,index);DrawMenuPage();},spawnSelected && materialVariant==i,display:sizes[i]);
+                int slot=0;
+                foreach(var kind in PaletteToolKinds){
+                    if(CrewGuest || !tools.Any(t=>t && t.PaletteManaged && t.Tool==kind))continue;
+                    var selected=kind;int x=238+(slot%3)*181,y=102+(slot/3)*53;slot++;
+                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.ConcreteBucket?"Concrete bucket":kind==ToolKind.NailGun?"Nail gun":kind==ToolKind.Welder?"Welding torch":kind.ToString();
+                    string id=kind==ToolKind.UtilityKnife?"TOOL UTILITY KNIFE":"TOOL "+kind.ToString().ToUpperInvariant();
+                    UiButton(menuPage,id,x,y,169,45,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
                 }
             }else{
-                string size=materialKind==2?"Standard brick":materialKind==3?"1.2 x 0.6 m sheet":materialKind==4?"10 kg cement bag":materialKind==5?"One loose nail":materialKind==6?"Watering can - 10 L":materialKind==7?"One loose screw":materialKind==8?"Bucket - two gravel measures":"Wooden survey stake";
-                UiButton(menuPage,"ITEM",244,139,340,72,()=>{SelectSpawnMaterial(materialKind,0);DrawMenuPage();},spawnSelected,display:size);
+                int card=0;
+                foreach(int kind in SpawnGroupItems[spawnCategory]){
+                    if(CrewGuest && !CrewMaterialAllowed(kind,0))continue;
+                    if(!ResolveSpawnSelection(kind,0,out _,out _))continue;
+                    int selected=kind;
+                    UiButton(menuPage,"MATERIAL "+kind,238+card++*181,102,169,93,
+                        ()=>{SelectSpawnMaterial(selected,0);DrawMenuPage();},spawnSelected && materialKind==kind,display:names[kind]);
+                }
+                if(spawnSelected && (materialKind<=1 || (materialKind>=10 && materialKind<15))){
+                    string[] options=materialKind==11?new[]{"Linen","Workshop green","Oxide red"}:materialKind==10?
+                        new[]{"0.65 × 0.45 m","1.2 × 0.6 m","1.8 × 0.9 m"}:new[]{"0.6 m","1.2 m","1.6 m"};
+                    Label(menuPage,"Options title",materialKind==11?"Colour":"Size",239,218,520,36,21,UiCream,FontStyle.Bold);
+                    for(int i=0;i<options.Length;i++){
+                        int variant=i;
+                        UiButton(menuPage,"LENGTH "+i,238+i*181,264,169,52,()=>{SelectSpawnMaterial(materialKind,variant);DrawMenuPage();},
+                            materialVariant==i,display:options[i]);
+                    }
+                }
             }
-            Label(menuPage,"Placement hint",spawnSelected?(CrewGuest?"Aim at a level surface. The host checks placement.":"Point at a clear, level surface and press trigger."):"Select an item, then aim at the world.",244,318,520,42,17,UiMute);
-            Label(menuPage,"Cancel hint","A / M closes without placing",244,370,500,35,16,UiMute);
+            if(spawnCategory==4)Label(menuPage,"Plaster help","Scoop plaster with the trowel; stroke a broad board face.",238,233,540,68,18,UiMute);
+            Label(menuPage,"Placement hint",spawnSelected?"Aim the ray and press trigger to place.":"Select an item to preview it.",238,354,540,40,18,UiCream);
+            Label(menuPage,"Cancel hint","Close with A or the Close button.",238,396,540,31,16,UiMute);
         }
         void DrawTitleSlots()
         {

@@ -96,6 +96,26 @@ namespace Freezer.Foundation
                 if(axis!=required){item.transform.localRotation=Quaternion.FromToRotation(axis,required)*item.transform.localRotation;shape=Measure();}
                 if(!found || shape.size.sqrMagnitude<1e-9f){Destroy(mount);return false;}
             }
+            if(id=="drill_01_cordless"){
+                if(shape.size.x>shape.size.z){
+                    item.transform.localRotation=Quaternion.FromToRotation(Vector3.right,Vector3.forward)*item.transform.localRotation;
+                    shape=Measure();
+                }
+                float band=shape.size.z*.15f;
+                Bounds back=default,front=default;int seenBack=0,seenFront=0;
+                foreach(var filter in item.GetComponentsInChildren<MeshFilter>(true)){
+                    if(!filter.sharedMesh || !filter.sharedMesh.isReadable)continue;
+                    foreach(var vertex in filter.sharedMesh.vertices){
+                        var p=mount.transform.InverseTransformPoint(filter.transform.TransformPoint(vertex));
+                        if(p.z>shape.max.z-band){if(seenFront++==0)front=new Bounds(p,Vector3.zero);else front.Encapsulate(p);}
+                        if(p.z<shape.min.z+band){if(seenBack++==0)back=new Bounds(p,Vector3.zero);else back.Encapsulate(p);}
+                    }
+                }
+                if(seenBack>0 && seenFront>0 && back.size.x*back.size.y<front.size.x*front.size.y*.85f){
+                    item.transform.localRotation=Quaternion.Euler(0,180,0)*item.transform.localRotation;
+                    shape=Measure();
+                }
+            }
             float f = Mathf.Min(maxSize.x/Mathf.Max(.001f,shape.size.x),
                 maxSize.y/Mathf.Max(.001f,shape.size.y),maxSize.z/Mathf.Max(.001f,shape.size.z));
             var scale = fitExact ? new Vector3(maxSize.x/Mathf.Max(.001f,shape.size.x),maxSize.y/Mathf.Max(.001f,shape.size.y),maxSize.z/Mathf.Max(.001f,shape.size.z)) : Vector3.one * f;
@@ -257,8 +277,8 @@ namespace Freezer.Foundation
                 case ToolKind.NailGun:
                     model="compact_nailer_oga"; center=new(0,.035f,.020f);dimensions=new(.11f,.255f,.306f);break;
                 case ToolKind.Drill:
-                    model="vintage_hand_drill"; center=new(0,.036f,.016f);
-                    dimensions=new(.17f,.14f,.37f); angles=new(-90,0,0); break;
+                    model="drill_01_cordless"; center=new(0,.037f,.025f);
+                    dimensions=new(.115f,.27f,.29f); break;
             }
             return model != null;
         }
@@ -269,8 +289,8 @@ namespace Freezer.Foundation
             int previous=tools.Count;BuildTool(kind,home,true);
             if(tools.Count!=previous+1)return;
             var tool=tools[previous];tool.PaletteManaged=true;tool.Id="palette-tool:"+kind;tool.gameObject.SetActive(false);
-            var display=new GameObject(kind==ToolKind.UtilityKnife?"Utility knife display":kind+" display");display.transform.position=home;
-            if(!PlaceImported(model,display.transform,center,size,Quaternion.Euler(angles),out _))Destroy(display);
+            // Portable tools are real inventory objects; the board has no duplicate meshes.
+
         }
         static void FindPencilTip(SiteObject tool,Bounds bounds)
         {
@@ -335,6 +355,22 @@ namespace Freezer.Foundation
                     var point=new GameObject("FoundationWorkingTip").transform;
                     point.SetParent(o.transform,false);
                     point.localPosition=new Vector3(fitted.max.x,fitted.center.y,fitted.center.z);
+                    t.WorkingTip=point;
+                }
+                if(kind==ToolKind.Drill){
+                    var point=new GameObject("FoundationWorkingTip").transform;
+                    point.SetParent(o.transform,false);
+                    var end=Vector3.zero;int count=0;float band=fitted.size.z*.052f;
+                    foreach(var mf in o.GetComponentsInChildren<MeshFilter>(true)){
+                        if(!mf.sharedMesh || !mf.sharedMesh.isReadable)continue;
+                        foreach(var vertex in mf.sharedMesh.vertices){
+                            var drillVertex=o.transform.InverseTransformPoint(mf.transform.TransformPoint(vertex));
+                            if(drillVertex.z<fitted.max.z-band)continue;
+                            end+=drillVertex;count++;
+                        }
+                    }
+                    if(count>0)end/=count;else end=new Vector3(fitted.center.x,fitted.center.y+fitted.extents.y*.55f,fitted.max.z);
+                    point.localPosition=new Vector3(end.x,end.y,fitted.max.z+.018f);
                     t.WorkingTip=point;
                 }
                 if(kind==ToolKind.Screwdriver)FindScrewdriverTip(t,fitted);

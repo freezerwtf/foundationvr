@@ -25,10 +25,10 @@ namespace Freezer.Foundation
         static bool ResolveSpawnSelection(int materialKind,int materialVariant,out StockKind stock,out Vector3 size)
         {
             stock=StockKind.Timber;size=default;
-            if(materialKind<0 || materialKind>11 || materialVariant<0 || materialVariant>2)return false;
-            stock=materialKind==0?StockKind.Timber:materialKind==1?StockKind.Steel:materialKind==2?StockKind.Brick:materialKind==3?StockKind.Drywall:materialKind==4?StockKind.CementBag:materialKind==5?StockKind.Nail:materialKind==6?StockKind.WaterCan:materialKind==7?StockKind.Screw:materialKind==8?StockKind.AggregateBucket:materialKind==9?StockKind.SurveyStake:materialKind==10?StockKind.SheetSteel:StockKind.PaintPot;
+            if(materialKind<0 || materialKind>15 || materialVariant<0 || materialVariant>2)return false;
+            stock=materialKind==0?StockKind.Timber:materialKind==1?StockKind.Steel:materialKind==2?StockKind.Brick:materialKind==3?StockKind.Drywall:materialKind==4?StockKind.CementBag:materialKind==5?StockKind.Nail:materialKind==6?StockKind.WaterCan:materialKind==7?StockKind.Screw:materialKind==8?StockKind.AggregateBucket:materialKind==9?StockKind.SurveyStake:materialKind==10?StockKind.SheetSteel:materialKind==12||materialKind==13?StockKind.Timber:materialKind==14?StockKind.Steel:StockKind.PaintPot;
             float length=materialVariant==0?.60f:materialVariant==1?1.20f:1.60f;
-            size=materialKind==0?new Vector3(length,.055f,.135f):materialKind==1?new Vector3(length,.045f,.055f):materialKind==2?new Vector3(.20f,.065f,.10f):materialKind==3?new Vector3(1.20f,.0125f,.60f):materialKind==4?new Vector3(.45f,.16f,.30f):materialKind==5?new Vector3(.014f,.065f,.014f):materialKind==6?new Vector3(.26f,.26f,.50f):materialKind==7?new Vector3(.014f,.065f,.014f):materialKind==8?AggregateBucketSize:materialKind==9?StakeSize:materialKind==10?SheetSteelSize(materialVariant):PaintPotSize;
+            size=materialKind==0?new Vector3(length,.055f,.135f):materialKind==1?new Vector3(length,.045f,.055f):materialKind==2?new Vector3(.20f,.065f,.10f):materialKind==3?new Vector3(1.20f,.0125f,.60f):materialKind==4?new Vector3(.45f,.16f,.30f):materialKind==5?new Vector3(.014f,.065f,.014f):materialKind==6?new Vector3(.26f,.26f,.50f):materialKind==7?new Vector3(.014f,.065f,.014f):materialKind==8?AggregateBucketSize:materialKind==9?StakeSize:materialKind==10?SheetSteelSize(materialVariant):materialKind==12?new Vector3(length,.038f,.089f):materialKind==13?new Vector3(length,.095f,.095f):materialKind==14?new Vector3(length,.008f,.070f):PaintPotSize;
             if(stock==StockKind.CementBag)return Resources.Load<GameObject>("WorkshopModels/cement_bag/Mesh")!=null;
             if(stock==StockKind.WaterCan)return Resources.Load<GameObject>("WorkshopModels/watering_can_metal_01/Mesh")!=null;
             if(stock==StockKind.AggregateBucket || stock==StockKind.PaintPot)return Resources.Load<GameObject>("WorkshopModels/concrete_bucket/Mesh")!=null;
@@ -62,7 +62,7 @@ namespace Freezer.Foundation
             if(atTitle || IsMainMenuOpen())return;
             if(CrewGuest && !GuestPaletteReady){Tell("The host must grant Editor access before placing materials.");return;}
             if(held || leftHeld){Tell("Put down held items before placing material.");return;}
-            if(CrewGuest){showSpawnTools=false;if(!CrewMaterialAllowed(materialKind,materialVariant)){materialKind=0;materialVariant=0;}}
+            if(CrewGuest){showSpawnTools=false;if(!SpawnGroupItems[spawnCategory].Any(i=>CrewMaterialAllowed(i,0)))spawnCategory=0;if(!CrewMaterialAllowed(materialKind,materialVariant)){materialKind=0;materialVariant=0;}}
             spawnSelected=false;ClearSpawnGhost();menuTab=21;
             workMenu.gameObject.SetActive(true);PlaceSpawnPalette();DrawMenuPage();
         }
@@ -70,10 +70,10 @@ namespace Freezer.Foundation
         {
             if(!SpawnPaletteOpen)return;
             if(!hardwareXR){PlaceMenuUI();return;}
-            if(!leftTracked || !leftAnchor){workMenu.gameObject.SetActive(false);spawnSelected=false;ClearSpawnGhost();return;}
+            if(!leftTracked || !leftAnchor)return;
             var facing=Facing(eyes.rotation);
-            workMenu.localScale=Vector3.one*MenuScale*.70f;
-            workMenu.SetPositionAndRotation(leftAnchor.position+Vector3.up*.28f+facing*.08f,Quaternion.LookRotation(facing,Vector3.up));
+            workMenu.localScale=Vector3.one*MenuScale*.54f;
+            workMenu.SetPositionAndRotation(leftAnchor.position+Vector3.up*.23f+facing*.12f,Quaternion.LookRotation(facing,Vector3.up));
             Physics.SyncTransforms();
         }
         void SelectSpawnMaterial(int kind,int variant)
@@ -93,7 +93,7 @@ namespace Freezer.Foundation
                     spawnSelected=false;ClearSpawnGhost();AlertMenu("Paint pail model unavailable.");return;
                 }
                 spawnGhostOffset=fitted.center;
-                var fill=PaintFillVisual(spawnGhost.transform,fitted,materialVariant);
+                var fill=PaintFillVisual(spawnGhost.transform,fitted,materialKind==15?PlasterFinish:materialVariant);
                 fill.localPosition=fitted.center+Vector3.up*fitted.size.y*.15f;
             }else if(spawnGhostStock==StockKind.AggregateBucket){
                 if(!PlaceImported("concrete_bucket",spawnGhost.transform,Vector3.zero,AggregateBucketSize,Quaternion.identity,out var fitted)){
@@ -111,6 +111,7 @@ namespace Freezer.Foundation
                 BuildLooseFastenerModel(spawnGhost.transform,spawnGhostStock,spawnGhostSize,false);
             }else{
                 var shape=GameObject.CreatePrimitive(PrimitiveType.Cube);shape.transform.SetParent(spawnGhost.transform,false);shape.transform.localScale=spawnGhostSize;
+                if(spawnGhostStock==StockKind.Brick)shape.GetComponent<MeshFilter>().sharedMesh=PerforatedBrickMesh();
                 var collider=shape.GetComponent<Collider>();collider.enabled=false;Destroy(collider);
             }
             StyleSpawnGhost();
@@ -180,7 +181,8 @@ namespace Freezer.Foundation
             if(!spawnSelected || !spawnGhost)return;
             bool isUI=hit.HasValue && hit.Value.collider.transform.IsChildOf(workMenu);
             spawnGhostValid=!isUI && SpawnPlacement(hit,out spawnGhostPosition);
-            spawnGhost.SetActive(hit.HasValue && !isUI);
+            spawnGhost.SetActive(!isUI);
+            if(!hit.HasValue && rightAim)spawnGhost.transform.position=rightAim.position+rightAim.forward*UseDistance-spawnGhostOffset;
             if(hit.HasValue && !isUI)spawnGhost.transform.position=(spawnGhostValid?spawnGhostPosition:
                 hit.Value.point+Vector3.up*(spawnGhostSize.y*.5f+.012f))-spawnGhostOffset;
             spawnGhostMaterial.color=spawnGhostValid?new Color(.18f,.64f,1f,.42f):new Color(1f,.22f,.18f,.42f);
@@ -192,7 +194,7 @@ namespace Freezer.Foundation
                 if(!Send(new Packet{kind="edit",tool="materialPlace",version=3,epoch=crewEpoch,revision=replicaRevision,stock=materialKind,variant=materialVariant,point=hit.Value.point})){
                     AlertMenu("Connection busy. Try placing that again.");return;
                 }
-                CloseSpawnPalette();return;
+                return;
             }
             if(spawnGhostIsTool){
                 var tool=tools.FirstOrDefault(t=>t && t.PaletteManaged && t.Tool==spawnGhostTool);
@@ -203,9 +205,8 @@ namespace Freezer.Foundation
                 crewRevision++;
             }else{
                 var item=Spawn(spawnGhostStock,spawnGhostSize,position,Quaternion.identity);
-                if(item.Stock==StockKind.PaintPot){item.PaintColour=materialVariant;RefreshPaintPot(item);}
+                if(item.Stock==StockKind.PaintPot){item.PaintColour=materialKind==15?PlasterFinish:materialVariant;if(materialKind==15)item.InspectionLabel="Mixing plaster";RefreshPaintPot(item);}
             }
-            CloseSpawnPalette();
         }
         readonly Collider[] materialDeliveryHits=new Collider[64];
         Vector3 supplyPosition;
@@ -311,6 +312,7 @@ namespace Freezer.Foundation
             }else if(stock==StockKind.Nail || stock==StockKind.Screw){
                 BuildLooseFastenerModel(o.transform,stock,size,true);
             }else shape=Box(stock+" mesh",Vector3.zero,size,stock==StockKind.Timber?wood:stock==StockKind.Steel?steel:stock==StockKind.Concrete?concrete:stock==StockKind.Drywall?porcelain:brick,o.transform);
+            if(stock==StockKind.Brick)ApplyPerforatedBrickVisual(shape,size);
             if(stock==StockKind.Timber)FitStockGrain(shape,size,x.Id);
             x.Body=o.AddComponent<Rigidbody>();
             x.Body.mass=Mathf.Clamp(size.x*size.y*size.z*(stock==StockKind.Timber?540:stock==StockKind.Steel?4900:stock==StockKind.Drywall?800:1700),.08f,50);
@@ -550,7 +552,7 @@ namespace Freezer.Foundation
                 if((head-nailHead).sqrMagnitude>.055f*.055f || (previous-nailHead).sqrMagnitude<.055f*.055f ||
                     delta.sqrMagnitude>.45f*.45f || Vector3.Dot(delta,-axis)<.012f)continue;
                 var backing=NailBacking(nail);if(!backing || joints.Count>=2000)continue;
-                nail.Strikes++;UpdatePlacedNailPose(nail);crewRevision++;nextHammerStrike=Time.unscaledTime+.15f;Feedback(.30f);
+                nail.Strikes++;UpdatePlacedNailPose(nail);crewRevision++;nextHammerStrike=Time.unscaledTime+.15f;PlayHammerImpact(nailHead);Feedback(.30f);
                 if(nail.Strikes==3){Link(nail.Board,backing);Tell("Timber fastened.");}
                 return;
             }
@@ -591,7 +593,7 @@ namespace Freezer.Foundation
         {
             if(CrewGuest || !powered || dt<=0 || !drill || !drill.IsTool || drill.Tool!=ToolKind.Drill)return;
             var box=drill.GetComponent<BoxCollider>();if(!box)return;
-            var bit=drill.transform.TransformPoint(box.center+Vector3.forward*(box.size.z*.50f));
+            var bit=drill.WorkingTip?drill.WorkingTip.position:drill.transform.TransformPoint(box.center+Vector3.forward*(box.size.z*.50f));
             var best=FindScrewContact(bit,drill.transform.forward,out var backing);
             ApplyScrewProgress(best,backing,Mathf.Min(.05f,dt)/ScrewDriveSeconds);
         }
@@ -726,89 +728,9 @@ namespace Freezer.Foundation
             j.breakForce=float.PositiveInfinity;j.breakTorque=float.PositiveInfinity;
             crewRevision++;j.enableCollision=false;joints.Add(new JointData{A=a.Id,B=b.Id});
         }
-        SiteObject digShovel;
-        bool digArmed,haveDigSample;
-        float digPreviousGap,digRaisedY,nextBladeDig;
-        Vector3 digPreviousEdge;
-        void ResetShovelStroke()
-        {
-            digShovel=null;digArmed=haveDigSample=false;
-        }
-        static bool OutdoorDigCentre(Vector3 point)=>!(point.z>-.3f && point.z<7.4f && Mathf.Abs(point.x)<4.4f);
-        static bool ShovelCrossesSurface(float previousGap,float gap,float drop,float travel,float bladeDown)
-        {
-            return previousGap>.024f && gap<=.024f && gap>=-.22f && drop>=.105f &&
-                   travel<=.32f && bladeDown>=.66f;
-        }
-        bool UpdateShovelStroke(SiteObject shovel)
-        {
-            if(CrewGuest || !shovel || !shovel.IsTool || shovel.Tool!=ToolKind.Shovel || soil==null){
-                ResetShovelStroke();return false;
-            }
-            var model=shovel.GetComponent<BoxCollider>();
-            if(!model){ResetShovelStroke();return false;}
-            // The fitted spade is lengthwise on local Y; its blade is the lower end.
-            var edge=shovel.transform.TransformPoint(model.center-Vector3.up*(model.size.y*.48f));
-            float bladeDown=Vector3.Dot(-shovel.transform.up,Vector3.down);
-            if(!FinitePoint(edge) || !InSite(edge) || !OutdoorDigCentre(edge) || bladeDown<.66f){
-                ResetShovelStroke();return false;
-            }
-            // Preserve the old excavation replay exactly. Reject a new blade strike
-            // if any part of its existing five-sample brush could reach the slab.
-            int grid=soil.heightmapResolution-1;
-            float borderX=2.5f*soil.size.x/grid,borderZ=2.5f*soil.size.z/grid;
-            if(Mathf.Abs(edge.x)<4.4f+borderX && edge.z>-.3f-borderZ && edge.z<7.4f+borderZ){
-                ResetShovelStroke();return false;
-            }
-            float height=SoilElevation(edge),gap=edge.y-height;
-            bool changedTool=digShovel!=shovel;
-            if(changedTool){ResetShovelStroke();digShovel=shovel;}
-            float travel=haveDigSample?Vector3.Distance(edge,digPreviousEdge):0;
-            if(travel>.32f){digArmed=false;haveDigSample=false;}
-            if(gap>=.115f && gap<=.85f){
-                if(!digArmed)digRaisedY=edge.y;else digRaisedY=Mathf.Max(digRaisedY,edge.y);
-                digArmed=true;
-            }
-            bool crossed=digArmed && haveDigSample &&
-                ShovelCrossesSurface(digPreviousGap,gap,digRaisedY-edge.y,travel,bladeDown);
-            digPreviousGap=gap;digPreviousEdge=edge;haveDigSample=true;
-            if(!crossed){
-                if(gap<=.024f || gap>.85f)digArmed=false;
-                return false;
-            }
-            digArmed=false;
-            if(Time.unscaledTime<nextBladeDig)return false;
-            var surface=new Vector3(edge.x,height,edge.z);
-            // Reject through-shelf/slab/roof motion: the nearby contact must be terrain.
-            var hit=AimCrewSurface(surface+Vector3.up*.26f,Vector3.down*.29f);
-            if(!hit.HasValue || hit.Value.collider is not TerrainCollider ||
-               !Excavate(hit.Value.point))return false;
-            nextBladeDig=Time.unscaledTime+.20f;Feedback(.26f);return true;
-        }
-        bool Excavate(Vector3 hit,bool record=true,bool replay=false)
-        {
-            if(!OutdoorDigCentre(hit)||digs.Count>=600)return false;
-            if(!replay && FootingOccupies(hit,.16f))return false;
-            var local=hit-groundOrigin;
-            int max=soil.heightmapResolution-1;
-            int x=Mathf.RoundToInt(local.x*max/soil.size.x);
-            int z=Mathf.RoundToInt(local.z*max/soil.size.z);
-            if(x<2||x>max-2||z<2||z>max-2)return false;
-            var h=soil.GetHeights(x-2,z-2,5,5);
-            bool changed=false;
-            for(int i=0;i<5;i++)for(int j=0;j<5;j++)
-            {
-                float d=Mathf.Sqrt((i-2)*(i-2)+(j-2)*(j-2));
-                var lowered=Mathf.Max(.08f,h[i,j]-.045f*Mathf.Clamp01(1-d/2.25f));
-                changed|=lowered<h[i,j];h[i,j]=lowered;
-            }
-            if(!changed && !replay)return false;
-            if(changed)soil.SetHeights(x-2,z-2,h);
-            if(record){digs.Add(hit);crewRevision++;if(!replay && concreteGuideStep==1)concreteGuideStep=2;}return true;
-        }
         WorldData CaptureWorkshop()
         {
-            var w=new WorldData{Shutter=new ShutterData{Travel=shutterTravel},ShutterClosed=shutterPanel.activeSelf,Concrete=CaptureConcrete(),Mixer=CaptureMixerPose(),TutorialStepPlusOne=tutorial+1,TutorialPaused=tutorialPaused,SignedOrders=signedOrders,OrderAccepted=orderAccepted,Joints=new(joints),SurveyLines=new(surveyLines),Excavations=new(digs)};
+            var w=new WorldData{Shutter=new ShutterData{Travel=shutterTravel},ShutterClosed=shutterPanel.activeSelf,Concrete=CaptureConcrete(),Mixer=CaptureMixerPose(),TutorialStepPlusOne=tutorial+1,TutorialPaused=tutorialPaused,SignedOrders=signedOrders,OrderAccepted=orderAccepted,Joints=new(joints),SurveyLines=new(surveyLines),Excavations=new(digs),EarthworkVersion=1,SoilLegacyCuts=legacyEarthworkCuts,SoilDeposits=new(soilDeposits),ShovelLoad=shovelLoad};
             w.PlacedTools=tools.Where(t=>t && t.PaletteManaged && t.gameObject.activeSelf).Select(t=>new ToolPlacementData{Kind=t.Tool,Position=t.transform.position,Rotation=t.transform.rotation}).ToList();
             w.Nails=placedNails.Values.Select(n=>new NailData{NailId=n.Nail.Id,BoardId=n.Board.Id,LocalPoint=n.LocalPoint,LocalNormal=n.LocalNormal,Strikes=n.Strikes,DriveProgress=n.DriveProgress}).ToList();
             w.Pieces=pieces.Select(x=>new PieceData
@@ -821,7 +743,7 @@ namespace Freezer.Foundation
         {
             if(w?.Shutter!=null && (!float.IsFinite(w.Shutter.Travel) || w.Shutter.Travel<0 || w.Shutter.Travel>1))throw new InvalidDataException("Invalid shutter position");
             if(w==null||(w.Schema!=1 && w.Schema!=2)||w.SignedOrders<0||w.SignedOrders>Orders.Length||w.TutorialStepPlusOne<0||w.TutorialStepPlusOne>8||w.Pieces==null||w.Excavations==null||w.Joints==null||
-                w.Pieces.Count>400||w.Pieces.Sum(p=>p?.Paint?.Count??0)>MaxWorldPaintTiles||w.Pieces.Sum(p=>p?.Incisions?.Count??0)>MaxWorldIncisions||w.Excavations.Count>600||w.Joints.Count>2000||
+                w.Pieces.Count>400||w.Pieces.Sum(p=>p?.Paint?.Count??0)>MaxWorldPaintTiles||w.Pieces.Sum(p=>p?.Incisions?.Count??0)>MaxWorldIncisions||w.Excavations.Count>MaxEarthworkRecords||w.Joints.Count>2000||!ValidEarthwork(w)||
                 w.Pieces.Any(p=>p==null||string.IsNullOrEmpty(p.Id)||!Enum.IsDefined(typeof(StockKind),p.Stock)||!Finite(p.Size)||!Finite(p.Position)||
                 (p.Stock==StockKind.CementBag && (p.SupplyUnits<0 || p.SupplyUnits>1 || !Resources.Load<GameObject>("WorkshopModels/cement_bag/Mesh")))||
                 (p.Stock==StockKind.WaterCan && (p.SupplyUnits<0 || p.SupplyUnits>4 || !Resources.Load<GameObject>("WorkshopModels/watering_can_metal_01/Mesh")))||
@@ -890,7 +812,7 @@ namespace Freezer.Foundation
                 var entry=new PlacedNail{Nail=nail,Board=board,LocalPoint=saved.LocalPoint,LocalNormal=saved.LocalNormal,Strikes=saved.Strikes,DriveProgress=saved.DriveProgress};
                 placedNails.Add(nail.Id,entry);UpdatePlacedNailPose(entry);
             }
-            foreach(var d in w.Excavations)Excavate(d,true,true);
+            ReplayEarthwork(w);
             RestoreConcrete(w.Concrete);SetSurveyLines(w.SurveyLines);
             SetShutterTravel(w.Shutter!=null?w.Shutter.Travel:(w.ShutterClosed?1f:0f));
             if(w.Mixer!=null)SetMixerPose(w.Mixer.Ground,w.Mixer.Heading);

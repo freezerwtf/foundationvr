@@ -34,7 +34,7 @@ namespace Freezer.Foundation
             paintDip=null;paintSurface=null;
             placedNails.Clear();hammerHeadKnown=false;ResetPencilStroke();ResetShovelStroke();ResetWeldContact();ResetManualScrewdriver();nextBladeDig=0;
             foreach(var old in pieces){old.gameObject.SetActive(false);Destroy(old.gameObject);}
-            pieces.Clear();joints.Clear();digs.Clear();signedOrders=0;orderAccepted=false;tutorial=-1;tutorialPaused=false;
+            ResetEarthwork();pieces.Clear();joints.Clear();digs.Clear();signedOrders=0;orderAccepted=false;tutorial=-1;tutorialPaused=false;
             int res=soil.heightmapResolution;
             var h=new float[res,res];
             for(int z=0;z<res;z++)for(int x=0;x<res;x++)h[z,x]=.5f;

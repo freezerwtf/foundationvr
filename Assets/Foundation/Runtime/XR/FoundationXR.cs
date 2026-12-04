@@ -32,7 +32,7 @@ namespace Freezer.Foundation
         bool rightIndex,rightMiddle,rightRing,leftIndex,leftMiddle,leftRing;
         bool opticalActionWasPressed;
         Vector3 landingPoint;
-        bool canLand;
+        bool canLand,menuTeleportEnabled;
 
         Transform eyeOffset;
         TrackedPoseDriver headDriver;
@@ -267,7 +267,7 @@ namespace Freezer.Foundation
         void StepWalking(Vector2 move,float speed,float dt)
         {
             var local=HeadInRig;
-            float height=Mathf.Clamp(local.y-.07f,.80f,1.97f);
+            float height=Mathf.Clamp(local.y-.07f,Mathf.Max(.65f,walker.radius*2f+.03f),1.97f);
             if(Mathf.Abs(walker.height-height)>.003f)walker.height=height;
             var roomHead=new Vector2(local.x,local.z);
             // Physical headset motion remains under the player's control. When their
@@ -284,7 +284,9 @@ namespace Freezer.Foundation
             var side=Vector3.Cross(Vector3.up,heading);
             verticalVelocity=walker.isGrounded?-.6f:Mathf.Max(-8f,verticalVelocity-12f*dt);
             var target=Vector3.ClampMagnitude(heading*move.y+side*move.x,1f)*speed;
-            float rate=Vector3.Dot(walkingVelocity,target-walkingVelocity)<0?7.5f:4.5f;
+            // Ease speed changes without moving or rotating the tracked headset pose.
+            bool braking=Vector3.Dot(walkingVelocity,target-walkingVelocity)<0;
+            float rate=braking?8.4f:4.2f;
             walkingVelocity=Vector3.MoveTowards(walkingVelocity,target,dt*rate);
             var hit=walker.Move((walkingVelocity+Vector3.up*verticalVelocity)*dt);
             if((hit&CollisionFlags.Below)!=0)verticalVelocity=-.6f;
@@ -330,7 +332,7 @@ namespace Freezer.Foundation
 
         bool HandleTeleport(bool heldGesture, Transform aim, bool pointerTracked)
         {
-            if(!pointerTracked)
+            if(!menuTeleportEnabled || !pointerTracked)
             {
                 teleportAiming=canLand=false;teleportArc.enabled=false;landingMark.SetActive(false);
                 return false;

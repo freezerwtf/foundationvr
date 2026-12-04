@@ -61,7 +61,9 @@ namespace Freezer.Foundation
             mixerRubber=Shaded("Mixer rubber",new(.105f,.122f,.125f),.13f);
             mixerOrange=Surface("mixer_enamel",new(.69f,.362f,.105f),.23f,.22f,Vector2.one);
             mixerOrange.color=new(.92f,.88f,.84f);
-            mixerMetal=Shaded("Mixer zinc",new(.51f,.55f,.55f),.27f);
+            mixerMetal=Shaded("Satin galvanised mixer trim",new(.51f,.56f,.58f),.32f);
+            var mixerGripAmber=Shaded("Safety amber mixer controls",new(.96f,.63f,.13f),.30f);
+            var mixerStarterGreen=Shaded("Green motor start cap",new(.13f,.66f,.35f),.34f);
             mixerBinder=new Material(concrete){name="Measured cement powder",color=new(.91f,.90f,.87f),mainTextureScale=new(.45f,.45f)};
             mixerStone=Surface("workshop_yard",new(.42f,.406f,.36f),.055f,0,new(.55f,.55f));
             mixerStone.color=new(.85f,.88f,.84f);
@@ -87,6 +89,8 @@ namespace Freezer.Foundation
                     n.EndsWith("_mortar")?mixerOrange:n.EndsWith("_board")?wood:
                     n.EndsWith("_motor")?enamel:n.EndsWith("_rubber")||n.EndsWith("_lining")?mixerRubber:iron;
                 if(r.transform.IsChildOf(mixerDrum))DressMixerDrum(r);
+                if((r.transform==mixerTiltWheel || r.transform.IsChildOf(mixerTiltWheel)) &&
+                    !n.EndsWith("_rubber") && !n.EndsWith("_lining"))finish=mixerGripAmber;
                 var slots=r.sharedMaterials;for(int i=0;i<slots.Length;i++)slots[i]=finish;r.sharedMaterials=slots;
             }
             restYoke=mixerYoke.localRotation;restDrum=mixerDrum.localRotation;
@@ -130,6 +134,8 @@ namespace Freezer.Foundation
             for(int j=0;j<3;j++)MixerPart(PrimitiveType.Cube,"Graduation",new(.355f,.604f+j*.041f,-.579f),new(.047f,.008f,.011f),porcelain);
             foreach(float x in new[]{-.29f,.29f})MixerPart(PrimitiveType.Cube,"Rolling handle arm",new(x,.815f,-.638f),new(.029f,.031f,.36f),mixerMetal);
             MixerPart(PrimitiveType.Cube,"Rubber transport grip",new(0,.815f,-.797f),new(.63f,.048f,.049f),mixerRubber);
+            foreach(float x in new[]{-.299f,.299f})
+                MixerPart(PrimitiveType.Cube,"Amber transport grip end cap",new(x,.815f,-.797f),new(.035f,.052f,.054f),mixerGripAmber);
             MixerSwitch("roll","Roll or park mixer",new(0,.815f,-.798f),new(.63f,.14f,.11f));
             MixerSwitch("cement","Add 10 kg cement",new(-.31f,.699f,-.505f),new(.28f,.14f,.31f));
             MixerSwitch("aggregate","Add 20 kg aggregate",new(0,.699f,-.505f),new(.263f,.14f,.31f));
@@ -140,10 +146,12 @@ namespace Freezer.Foundation
             var motor=new Vector3(-sideSign*.47f,.90f,-.045f);
             MixerPart(PrimitiveType.Cube,"Motor switch enclosure",motor,new(.14f,.16f,.24f),iron);
             var start=motor+new Vector3(-sideSign*.077f,.033f,0);
-            mixerStartPaddle=MixerPart(PrimitiveType.Cube,"Motor start switch",start,new(.035f,.070f,.077f),enamel).transform;
+            MixerPart(PrimitiveType.Cube,"Satin start-switch bezel",start+Vector3.right*(sideSign*.020f),new(.022f,.088f,.096f),mixerMetal);
+            mixerStartPaddle=MixerPart(PrimitiveType.Cube,"Green motor start switch",start,new(.035f,.065f,.072f),mixerStarterGreen).transform;
             MixerSwitch("mix","Start mixing",start,new(.09f,.115f,.154f));
             var flush=new Vector3(-sideSign*.46f,.46f,.25f);
-            mixerWashLever=MixerPart(PrimitiveType.Cube,"Washout lever",flush,new(.085f,.095f,.17f),mixerLiquid).transform;
+            mixerWashLever=MixerPart(PrimitiveType.Cube,"Blue washout pull",flush,new(.085f,.083f,.16f),mixerLiquid).transform;
+            MixerPart(PrimitiveType.Cube,"Washout grip pad",new Vector3(0,-.28f,.30f),new(.88f,.47f,.52f),mixerRubber,mixerWashLever);
             MixerSwitch("washout","Wash out drum",flush,new(.13f,.15f,.21f));
             mixerLoad=MixerPart(PrimitiveType.Cylinder,"Batch in drum",Vector3.zero,new(.42f,.011f,.42f),mixerStone,mixerFrame).transform;
             // A short steel discharge shoe bridges the tipped drum and the

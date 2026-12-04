@@ -16,7 +16,7 @@ namespace Freezer.Foundation
         readonly List<Vector3> digs=new();
         readonly List<GameObject> supplyMenu=new();
         readonly string[] lessons={
-            "Grab the hammer from the pegboard","Pick up timber from the rack",
+            "Open Spawn Items, place a hammer, and pick it up","Open Spawn Items and place timber",
             "Use the pencil on timber","Use the hand saw to cut the timber",
             "Join touching timber with the hammer, nail gun or drill","Hold recall to return the tools","Save the world"
         };
@@ -24,7 +24,7 @@ namespace Freezer.Foundation
         Transform eyes, rightAim, leftAim;
         CharacterController walker;
         SiteObject held, leftHeld;
-        LineRenderer rayLine;
+        LineRenderer rayLine,leftMenuRay; bool leftMenuTrigger;
         Camera view;
         SiteObject measuredPiece;
         int measuredCentimeters=-1;
@@ -74,9 +74,10 @@ namespace Freezer.Foundation
             BuildWorkshop();
             BuildPlayerRig();
             rayLine=new GameObject("Pointer").AddComponent<LineRenderer>();
-            rayLine.positionCount=2; rayLine.widthMultiplier=.005f;
+            rayLine.gameObject.layer=30;rayLine.positionCount=2; rayLine.widthMultiplier=.005f;
             rayLine.sharedMaterial=new Material(Shader.Find("Sprites/Default"));
             rayLine.startColor=new(.72f,.97f,1,1); rayLine.endColor=new(.35f,.75f,.88f,.85f);
+            leftMenuRay=Instantiate(rayLine);leftMenuRay.name="Left menu pointer";leftMenuRay.enabled=false;
             siteAudio=gameObject.AddComponent<AudioSource>();
             toolClick=AudioClip.Create("Wood shop click",4800,1,48000,false);
             var sample=new float[4800];
@@ -87,6 +88,7 @@ namespace Freezer.Foundation
                 sample[i]=(Mathf.Sin(t*2100f)*.6f+((float)noise.NextDouble()-.5f)*.7f)*Mathf.Exp(-44f*t)*.49f;
             }
             toolClick.SetData(sample,0);
+            CreateWorkshopToolAudio();
             Application.targetFrameRate=72;
             workshopSlot=Mathf.Clamp(PlayerPrefs.GetInt("Foundation.workshopSlot",0),0,2);
 #if UNITY_EDITOR
@@ -97,6 +99,7 @@ namespace Freezer.Foundation
             InitializeCrewTest();
 #endif
             // A world is opened only after a player selects a save slot.
+            hardwareXR=Application.platform==RuntimePlatform.Android || XR.XRSettings.isDeviceActive;
             BuildMenuUI();
             StartupComplete=walker && eyes && view && workMenu && tools.Count==PaletteToolKinds.Length && PaletteToolKinds.All(kind=>tools.Count(t=>t.Tool==kind)==1);
             if(!StartupComplete)throw new System.InvalidOperationException("Foundation startup incomplete: rig, menu or tools missing.");
@@ -126,7 +129,7 @@ namespace Freezer.Foundation
             {
                 RefreshXRSubsystems();
                 RefreshHeadReference();
-                if(!HeadInputAvailable(poseReady))return;
+                if(!HeadInputAvailable(poseReady)){UpdateDrillAudio(null);return;}
                 UpdateXRHands(right,left);
                 move=leftIsOptical ? default : Stick(left);
                 var turn=rightIsOptical ? default : Stick(right);
@@ -177,7 +180,7 @@ namespace Freezer.Foundation
 #endif
             if(spawnButton&&!spawnPaletteShortcut){if(SpawnPaletteOpen)CloseSpawnPalette();else OpenSpawnPalette();}
             spawnPaletteShortcut=spawnButton;
-            if(menuButton&&!_handMenuPressed){if(SpawnPaletteOpen)CloseSpawnPalette();else ToggleMenuUI();}
+            if(menuButton&&!_handMenuPressed){if(!SpawnPaletteOpen)ToggleMenuUI();}
             _handMenuPressed=menuButton;
             bool menuOpen=IsMainMenuOpen();
             if(menuOpen){EndMixerTiltGrip(false);EndMixerTiltGrip(true);}
@@ -191,6 +194,7 @@ namespace Freezer.Foundation
             }
 
             UpdateMenuUI();
+            UpdateStudioIntro();
             if(SpawnPaletteOpen){PlaceSpawnPalette();UpdateMenuUI();}
             bool useLeftPointer=hardwareXR&&!rightTracked&&leftTracked;
             var pointer=useLeftPointer?leftAim:rightAim;
@@ -236,6 +240,7 @@ namespace Freezer.Foundation
             if(!lg&&leftGrip){bool rack=leftHeld && leftHeld.Id==guestRackItem;var item=leftHeld;EndGuestRack(true);EndGuestSaw(true);EndShutterGrip(true);EndMixerGrip(true);EndMixerTiltGrip(true);Release(ref leftHeld);if(rack && item)item.Body.isKinematic=true;}
             bool nailerPressed=(use&&!trigger)||(opticalUse&&!opticalActionWasPressed);
             opticalActionWasPressed=opticalUse;
+            UpdateDrillAudio(!menuOpen&&!teleportConsumed&&(use||opticalUse)?held:null);
             if(rightTracked)UpdateGrip(held,rightAnchor, hardwareXR || (CrewGuest && held && held.Id==guestRackItem) ? .048f : .60f);
             if(leftTracked)UpdateGrip(leftHeld,leftAnchor,.048f);
             UpdateGuestRack();UpdateGuestSaw();
@@ -294,6 +299,18 @@ namespace Freezer.Foundation
                 rayLine.SetPosition(0,ray.GetPoint(Mathf.Min(.06f,Vector3.Distance(ray.origin,end)*.4f)));
                 rayLine.SetPosition(1,end);
             }
+            leftMenuRay.enabled=hardwareXR && menuOpen && !SpawnPaletteOpen && rightTracked && leftTracked && !teleportConsumed;
+            if(leftMenuRay.enabled){
+                var leftEnd=leftHit.HasValue?leftHit.Value.point:leftAim.position+leftAim.forward*UseDistance;
+                leftMenuRay.startColor=leftMenuRay.endColor=leftAction?new Color(.37f,1f,.74f):new Color(.72f,.97f,1,1);
+                leftMenuRay.SetPosition(0,leftAim.position+leftAim.forward*.045f);
+                leftMenuRay.SetPosition(1,leftEnd);
+            }
+            if(hardwareXR && menuOpen && !SpawnPaletteOpen && leftTracked && !leftIsOptical){
+                bool leftPressed=Digital(left,XR.CommonUsages.triggerButton) || Analog(left,XR.CommonUsages.trigger)>.60f;
+                if(leftPressed && !leftMenuTrigger && leftAction && leftAction.transform.IsChildOf(workMenu))Use(leftHit);
+                leftMenuTrigger=leftPressed;
+            }else leftMenuTrigger=false;
             bool induction=!tutorialPaused && tutorial>=0 && tutorial<lessons.Length;
             string line=induction && tip?tip.Caption:"";
             var inspected=mainHit?.collider.GetComponentInParent<SiteObject>();
@@ -325,7 +342,7 @@ namespace Freezer.Foundation
             RaycastHit? nearest=null;float distance=UseDistance+.01f;
             for(int i=0;i<count;i++)
             {
-                var hit=rayBuffer[i];if(hit.collider==walker||hit.distance>=distance)continue;
+                var hit=rayBuffer[i];if(hit.collider==walker||hit.distance>=distance||(atTitle && !hit.collider.transform.IsChildOf(workMenu)))continue;
                 var item=hit.collider.GetComponentInParent<SiteObject>();
                 if(item&&(item==held||item==leftHeld))continue;
                 nearest=hit;distance=hit.distance;
@@ -333,7 +350,25 @@ namespace Freezer.Foundation
             return nearest;
         }
         bool CanGrab(SiteObject o) => !CrewGuest && o && o!=peerRackItem && o!=peerSaw && o!=held && o!=leftHeld && (o.IsTool||(o.Stock!=StockKind.Concrete && o.Stock!=StockKind.GravelPatch && o.Stock!=StockKind.SurveyStake))
-            && (o.IsTool||(!placedNails.ContainsKey(o.Id) && !joints.Any(j=>j.A==o.Id||j.B==o.Id)));
+                        && (o.IsTool||(!placedNails.ContainsKey(o.Id) && CanLiftJoinedStock(o)));
+        bool CanLiftJoinedStock(SiteObject start)
+        {
+            if(!joints.Any(j=>j.A==start.Id||j.B==start.Id))return true;
+            var group=new List<SiteObject>{start};
+            for(int i=0;i<group.Count;i++){
+                var part=group[i];
+                if(!part.Body || part.Body.isKinematic || part.Body.constraints!=RigidbodyConstraints.None ||
+                   part==held || part==leftHeld || (part.Stock!=StockKind.Timber && part.Stock!=StockKind.Drywall && !IsSteelStock(part.Stock)) || TouchesUncured(part))return false;
+                foreach(var joint in joints){
+                    var other=joint.A==part.Id?joint.B:joint.B==part.Id?joint.A:null;
+                    if(other==null)continue;
+                    var next=pieces.Find(p=>p && p.Id==other);
+                    if(!next)return false;
+                    if(!group.Contains(next))group.Add(next);
+                }
+            }
+            return true;
+        }
         void TryGrab(RaycastHit? target,ref SiteObject slot)
         {
             if(!target.HasValue)return;
@@ -390,6 +425,7 @@ namespace Freezer.Foundation
                 if(o.Tool==ToolKind.HandSaw)rotation*=Quaternion.Euler(-12,55,-12);
                 if(o.Tool==ToolKind.Pencil)rotation*=Quaternion.Euler(48,0,26);
             }
+            if(hardwareXR && o.IsTool)KeepToolBodyOutsideStock(o,ref position,ref rotation);
             o.transform.SetPositionAndRotation(position,rotation);
         }
         void Recall()
@@ -428,7 +464,7 @@ namespace Freezer.Foundation
             if(!held||!held.IsTool)return;
             if(!hardwareXR && held.Tool==ToolKind.Shovel&&hit.collider.GetComponent<TerrainCollider>())
             {
-                if(Excavate(hit.point)){Tell("Dirt removed.");Feedback(.31f);}else Tell("Dig outdoors, clear of the garage slab and site edge.");
+                UseDesktopShovel(hit.point);
                 return;
             }
             if(held.Tool==ToolKind.ConcreteBucket&&hit.collider.GetComponent<TerrainCollider>())
@@ -446,6 +482,7 @@ namespace Freezer.Foundation
                 case ToolKind.NailGun:
                     break; // Timber nails require a seated nail and physical hammer strikes.
                 case ToolKind.Drill:
+                    if(hardwareXR && (!held.WorkingTip || (held.WorkingTip.position-hit.point).sqrMagnitude>.055f*.055f))break;
                     if(target.Stock==StockKind.Concrete){if(AnchorFooting(target,hit.point))Feedback(.44f);break;}
                     if(target.Stock==StockKind.Drywall)FastenDrywall(target,hit.point);
                     break; // Timber screws require local bit contact while powered.
@@ -498,7 +535,7 @@ namespace Freezer.Foundation
                 Release(ref held);Release(ref leftHeld);
                 rightGlove.SetVisible(false);leftGlove.SetVisible(false);
                 rightTracked=leftTracked=false;
-                rayLine.enabled=false;
+                rayLine.enabled=false;if(leftMenuRay)leftMenuRay.enabled=false;
                 OutputStatus("");
                 if(SpawnPaletteOpen)CloseSpawnPalette();else CloseMenuUI();menuNeedsPose=true;
             }

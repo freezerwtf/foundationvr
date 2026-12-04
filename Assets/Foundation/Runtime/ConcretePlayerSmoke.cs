@@ -71,7 +71,7 @@ namespace Freezer.Foundation
             Release(ref held);string bagId=bag.Id;
             Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false),"Cement supply save/reload failed");
             bag=pieces.Single(p=>p.Id==bagId);Require(bag.SupplyUnits==0 && cementScoops==1,"Cement amount changed across save/reload");
-            int beforeCan=pieces.Count;CloseMenuUI();OpenSpawnPalette();Press("MATERIAL 6");
+            int beforeCan=pieces.Count;CloseMenuUI();OpenSpawnPalette();Press("CATEGORY 3");Press("MATERIAL 6");
             Require(spawnSelected && spawnGhostStock==StockKind.WaterCan && pieces.Count==beforeCan,"Water preview was unavailable or mutated the world");CloseSpawnPalette();
             var can=Spawn(StockKind.WaterCan,new Vector3(.26f,.26f,.50f),mouth,Quaternion.identity);
             Require(can.SupplyUnits==4 && can.GetComponent<BoxCollider>() && can.GetComponentsInChildren<MeshFilter>().Length>0,"Water can is not a finite imported item");
@@ -92,7 +92,7 @@ namespace Freezer.Foundation
             Require(waterMeasures==1 && can.SupplyUnits==3,"Guest transferred water");
             string canId=can.Id;Release(ref held);Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false),"Water can save/reload failed");
             can=pieces.Single(p=>p.Id==canId);Require(can.SupplyUnits==3 && waterMeasures==1,"Water volume changed across save/reload");
-            CloseMenuUI();OpenSpawnPalette();Press("MATERIAL 8");
+            CloseMenuUI();OpenSpawnPalette();Press("CATEGORY 3");Press("MATERIAL 8");
             Require(spawnSelected && spawnGhostStock==StockKind.AggregateBucket,"Gravel bucket not available in the wrist palette");
             CloseSpawnPalette();
             var ballast=Spawn(StockKind.AggregateBucket,AggregateBucketSize,mouth,Quaternion.identity);
@@ -123,7 +123,7 @@ namespace Freezer.Foundation
             EnterTestWorld();ResetWorkshop();yield return null;
             var bucket=tools.Single(t=>t.Tool==ToolKind.ConcreteBucket);
             Require(bucket.PaletteManaged && !bucket.gameObject.activeSelf && bucket.GetComponentsInChildren<MeshFilter>(true).Length>0 && tools.Count(t=>t && t.Tool==ToolKind.ConcreteBucket)==1,"Sourced bucket is not a single palette-managed instance");
-            var display=GameObject.Find("ConcreteBucket display");Require(display && !display.GetComponentInChildren<Collider>() && !display.GetComponentInChildren<Rigidbody>() && !display.GetComponentInChildren<SiteObject>(),"Bucket display is interactive");
+            var display=GameObject.Find("ConcreteBucket display");Require(!display,"Bucket dummy display remains");
             CloseMenuUI();OpenSpawnPalette();Press("TOOLS");Press("TOOL CONCRETEBUCKET");Require(spawnSelected && spawnGhostIsTool,"Bucket palette selection failed");
             var surface=GameObject.CreatePrimitive(PrimitiveType.Cube);surface.transform.localScale=new Vector3(.8f,.1f,.8f);
             RaycastHit placement=default;bool located=false;
@@ -131,7 +131,7 @@ namespace Freezer.Foundation
                 surface.transform.position=eyes.position+Quaternion.Euler(0,angle,0)*Facing(eyes.rotation)*1.5f+Vector3.down*.75f;Physics.SyncTransforms();
                 if(Physics.Raycast(new Ray(surface.transform.position+Vector3.up*.5f,Vector3.down),out placement,1f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore) && placement.collider.gameObject==surface && SpawnPlacement(placement,out _)){located=true;break;}
             }
-            Require(located,"Bucket placement surface obstructed");UpdateSpawnGhost(placement);var predicted=spawnGhostPosition-spawnGhostOffset;CommitSpawnGhost(placement);
+            Require(located,"Bucket placement surface obstructed");UpdateSpawnGhost(placement);var predicted=spawnGhostPosition-spawnGhostOffset;CommitSpawnGhost(placement);Require(SpawnPaletteOpen,"Palette closed after tool placement");CloseSpawnPalette();
             Require(bucket.gameObject.activeSelf && Vector3.Distance(bucket.transform.position,predicted)<.001f,"Bucket did not match its preview");
             var bounds=bucket.GetComponent<BoxCollider>();Require(bounds && Vector3.Distance(BucketAperture(bucket),bucket.transform.TransformPoint(bounds.center+Vector3.up*bounds.size.y*.5f))<.001f,"Bucket opening is not at the fitted upper edge");
             surface.GetComponent<Collider>().enabled=false;Destroy(surface);Physics.SyncTransforms();

@@ -416,12 +416,18 @@ namespace Freezer.Foundation
             }
             foreach(var removed in pieces.Where(p=>!present.Contains(p.Id)).ToArray())RemoveReplica(removed);
             joints.Clear();joints.AddRange(w.Joints);
-            if(digs.Count>w.Excavations.Count || !digs.SequenceEqual(w.Excavations.Take(digs.Count))){
+            int incomingDeposits=w.SoilDeposits?.Count??0;
+            bool depositPrefix=soilDeposits.Count==0 || (w.SoilDeposits!=null &&
+                soilDeposits.SequenceEqual(w.SoilDeposits.Take(soilDeposits.Count)));
+            bool depositBeforeKnownCut=w.SoilDeposits!=null && incomingDeposits>soilDeposits.Count &&
+                w.SoilDeposits[soilDeposits.Count].AfterExcavations<digs.Count;
+            if(digs.Count>w.Excavations.Count || !digs.SequenceEqual(w.Excavations.Take(digs.Count)) ||
+               !depositPrefix || depositBeforeKnownCut || (digs.Count>0 && legacyEarthworkCuts!=LegacyEarthworkCount(w))){
                 int res=soil.heightmapResolution;var h=new float[res,res];
                 for(int z=0;z<res;z++)for(int x=0;x<res;x++)h[z,x]=.5f;
-                soil.SetHeights(0,0,h);digs.Clear();
+                soil.SetHeights(0,0,h);digs.Clear();ResetEarthwork();
             }
-            for(int i=digs.Count;i<w.Excavations.Count;i++)Excavate(w.Excavations[i],true,true);
+            ReplayEarthwork(w);
             RestoreConcrete(w.Concrete);ApplySurveyReplica(w.SurveyLines);
             if(w.Mixer!=null)SyncMixerPose(w.Mixer);
             signedOrders=w.SignedOrders;orderAccepted=w.OrderAccepted;

@@ -22,7 +22,7 @@ namespace Freezer.Foundation
                 PaletteToolKinds.All(k=>tools.Count(t=>t && t.PaletteManaged && t.Tool==k)==1),"Palette tools are not one per kind");
             foreach(var kind in PaletteToolKinds){
                 var specimen=GameObject.Find(kind==ToolKind.UtilityKnife?"Utility knife display":kind+" display");
-                Require(specimen && !specimen.GetComponentInChildren<Collider>() && !specimen.GetComponentInChildren<Rigidbody>() && !specimen.GetComponentInChildren<SiteObject>(),"Tool display is interactive: "+kind);
+                Require(!specimen,"Tool-only dummy display remains: "+kind);
             }
             var legacy=CaptureWorkshop();legacy.PlacedTools=null;ValidateWorkshop(legacy);RestoreWorkshop(legacy);
             Require(PaletteToolKinds.All(k=>!tools.Single(t=>t && t.Tool==k).gameObject.activeSelf),"Legacy save activated a phantom palette tool");
@@ -35,7 +35,7 @@ namespace Freezer.Foundation
             Require(knife.GetComponent<Collider>() && knife.GetComponentsInChildren<MeshFilter>(true).Length>0,"Utility knife asset missing");
             Require(knife.PaletteManaged && !knife.gameObject.activeSelf,"Knife did not start as an unplaced single instance");
             var display=GameObject.Find("Utility knife display");
-            Require(display && !display.GetComponentInChildren<Collider>() && !display.GetComponentInChildren<Rigidbody>() && !display.GetComponentInChildren<SiteObject>(),"Knife board display is interactive");
+            Require(!display,"Knife dummy display remains");
             CloseMenuUI();OpenSpawnPalette();Press("TOOLS");Press("TOOL UTILITY KNIFE");
             Require(spawnSelected && spawnGhostIsTool && !knife.gameObject.activeSelf,"Tool selection created an active knife");
             var surface=GameObject.CreatePrimitive(PrimitiveType.Cube);surface.transform.localScale=new Vector3(.6f,.1f,.6f);
@@ -46,7 +46,7 @@ namespace Freezer.Foundation
             }
             Require(found,"No clear tool placement fixture surface");UpdateSpawnGhost(hit);var expected=spawnGhostPosition-spawnGhostOffset;CommitSpawnGhost(hit);
             Require(knife.gameObject.activeSelf && Vector3.Distance(knife.transform.position,expected)<.001f && tools.Count(t=>t.Tool==ToolKind.UtilityKnife)==1,"Knife placement duplicated or missed preview");
-            OpenSpawnPalette();Press("TOOLS");Press("TOOL UTILITY KNIFE");UpdateSpawnGhost(hit);CommitSpawnGhost(hit);
+            Require(SpawnPaletteOpen,"Palette closed after tool placement");UpdateSpawnGhost(hit);CommitSpawnGhost(hit);CloseSpawnPalette();
             Require(tools.Count(t=>t.Tool==ToolKind.UtilityKnife)==1 && knife.gameObject.activeSelf,"Second placement duplicated knife");
             surface.GetComponent<Collider>().enabled=false;Destroy(surface);Physics.SyncTransforms();
             Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false),"Knife save/reload failed");

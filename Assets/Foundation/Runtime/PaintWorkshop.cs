@@ -15,9 +15,10 @@ namespace Freezer.Foundation
     {
         const int PaintPotCapacity=64,PaintBrushCapacity=8,MaxPaintTiles=1024,MaxWorldPaintTiles=3000;
         const float PaintCell=.05f;
+        const int PlasterFinish=3;
         static readonly Vector3 PaintPotSize=new(.24f,.25f,.24f);
-        static readonly Color[] PaintColours={new(.87f,.81f,.68f),new(.12f,.34f,.27f),new(.44f,.17f,.12f)};
-        static bool ValidPaintColour(int c)=>c>=0 && c<3;
+        static readonly Color[] PaintColours={new(.87f,.81f,.68f),new(.12f,.34f,.27f),new(.44f,.17f,.12f),new(.82f,.81f,.77f)};
+        static bool ValidPaintColour(int c)=>c>=0 && c<PaintColours.Length;
         static bool Paintable(StockKind stock)=>stock==StockKind.Timber || stock==StockKind.Drywall || stock==StockKind.Brick || stock==StockKind.SheetSteel;
         static int PaintRefill(int available,int loaded)=>Math.Max(0,Math.Min(available,PaintBrushCapacity-loaded));
         static int PaintIndex(float coordinate,float size)=>Mathf.Clamp(Mathf.FloorToInt((coordinate+size*.5f)/PaintCell),0,Mathf.Max(0,Mathf.CeilToInt(size/PaintCell)-1));
@@ -26,7 +27,7 @@ namespace Freezer.Foundation
         static bool ValidPaintPiece(PieceData p)=>(p.Stock==StockKind.PaintPot?
             ValidPaintColour(p.PaintColour) && p.SupplyUnits>=0 && p.SupplyUnits<=PaintPotCapacity && (p.Size-PaintPotSize).sqrMagnitude<.000001f:
             p.PaintColour==0) && (p.Paint==null || p.Paint.Count==0 || (Paintable(p.Stock) && p.Paint.Count<=MaxPaintTiles &&
-            p.Paint.All(t=>PaintCellFits(t,p.Size)) && p.Paint.Select(t=>(t.X,t.Z,t.Face)).Distinct().Count()==p.Paint.Count));
+            p.Paint.All(t=>PaintCellFits(t,p.Size) && (t.Colour!=PlasterFinish || p.Stock==StockKind.Drywall)) && p.Paint.Select(t=>(t.X,t.Z,t.Face)).Distinct().Count()==p.Paint.Count));
 
         Material[] paintMaterials;
         SiteObject paintDip,paintSurface;
@@ -34,8 +35,8 @@ namespace Freezer.Foundation
         Vector3 paintPrevious;
         Material PaintMaterial(int colour)
         {
-            paintMaterials??=new Material[3];
-            return paintMaterials[colour] ??= Shaded("Workshop paint "+colour,PaintColours[colour],.29f);
+            paintMaterials??=new Material[PaintColours.Length];
+            return paintMaterials[colour] ??= Shaded(colour==PlasterFinish?"Plaster skim":"Workshop paint "+colour,PaintColours[colour],colour==PlasterFinish?.03f:.29f);
         }
 
         Transform PaintFillVisual(Transform pot,Bounds fit,int colour)
@@ -68,7 +69,7 @@ namespace Freezer.Foundation
             var axis=(tip-brush.transform.TransformPoint(bounds.center)).normalized;
             SiteObject pot=null;
             foreach(var p in pieces){
-                if(!p || !p.PaintFill || p.SupplyUnits<=0 || Vector3.Dot(p.transform.up,Vector3.up)<.9f)continue;
+                if(!p || !p.PaintFill || p.PaintColour==PlasterFinish || p.SupplyUnits<=0 || Vector3.Dot(p.transform.up,Vector3.up)<.9f)continue;
                 Vector3 local=p.PaintFill.InverseTransformPoint(tip);
                 if(local.x*local.x+local.z*local.z>.18f || Mathf.Abs(tip.y-p.PaintFill.position.y)>.025f || Vector3.Dot(axis,p.transform.up)>-.45f)continue;
                 pot=p;break;
@@ -106,6 +107,49 @@ namespace Freezer.Foundation
             brush.PaintCharge--;RebuildPaint(target);crewRevision++;Feedback(.045f);
         }
 
+        SiteObject plasterDip,plasterBoard;
+        Vector3 plasterPrevious;
+        bool TransferPlaster(SiteObject trowel,Vector3 tip)
+        {
+            // The trowel has one material load at a time.
+            if(trowelLoaded){plasterDip=null;plasterBoard=null;return false;}
+            foreach(var pot in pieces){
+                if(!pot || pot.Stock!=StockKind.PaintPot || pot.PaintColour!=PlasterFinish || !pot.PaintFill ||
+                   pot.SupplyUnits<=0 || pot.transform.up.y<.75f)continue;
+                var q=pot.PaintFill.InverseTransformPoint(tip);
+                if(q.x*q.x+q.z*q.z>.22f || Mathf.Abs(tip.y-pot.PaintFill.position.y)>.047f)continue;
+                if(plasterDip!=pot && trowel.PaintCharge==0){
+                    var dose=Mathf.Min(12,pot.SupplyUnits);
+                    trowel.PaintCharge=dose;pot.SupplyUnits-=dose;
+                    RefreshPaintPot(pot);crewRevision++;Feedback(.12f);
+                }
+                plasterDip=pot;plasterBoard=null;return true;
+            }
+            plasterDip=null;
+            if(trowel.PaintCharge==0){plasterBoard=null;return false;}
+            foreach(var board in pieces){
+                if(!board || board.Stock!=StockKind.Drywall)continue;
+                var local=board.transform.InverseTransformPoint(tip);var half=board.Extents*.5f;
+                if(Mathf.Abs(local.x)>half.x || Mathf.Abs(local.z)>half.z || Mathf.Abs(Mathf.Abs(local.y)-half.y)>.046f)continue;
+                int face=local.y>=0?1:-1;
+                if(plasterBoard!=board){
+                    plasterBoard=board;plasterPrevious=local;return true;
+                }
+                var step=local-plasterPrevious;step.y=0;
+                if(step.sqrMagnitude<.028f*.028f)return true;
+                plasterPrevious=local;
+                if(step.sqrMagnitude>.19f*.19f)return true;
+                var tile=new PaintTile{X=PaintIndex(local.x,board.Extents.x),Z=PaintIndex(local.z,board.Extents.z),Face=face,Colour=PlasterFinish};
+                int existing=board.Paint.FindIndex(x=>x.X==tile.X && x.Z==tile.Z && x.Face==tile.Face);
+                if(existing>=0 && board.Paint[existing].Colour==PlasterFinish)return true;
+                if(existing>=0)board.Paint[existing]=tile;
+                else if(board.Paint.Count<MaxPaintTiles && pieces.Sum(o=>o.Paint.Count)<MaxWorldPaintTiles)board.Paint.Add(tile);
+                else return true;
+                trowel.PaintCharge--;RebuildPaint(board);crewRevision++;Feedback(.045f);
+                return true;
+            }
+            plasterBoard=null;return true;
+        }
         void TransferCutPaint(SiteObject old,SiteObject left,SiteObject right,float cut,float leftX,float rightX)
         {
             if(old.Paint.Count==0)return;
@@ -135,12 +179,12 @@ namespace Freezer.Foundation
                 view.transform.SetParent(item.transform,false);
                 item.PaintMesh=view.AddComponent<PaintVisual>().Mesh;
                 var renderer=view.GetComponent<MeshRenderer>();
-                renderer.sharedMaterials=new[]{PaintMaterial(0),PaintMaterial(1),PaintMaterial(2)};
+                renderer.sharedMaterials=new[]{PaintMaterial(0),PaintMaterial(1),PaintMaterial(2),PaintMaterial(PlasterFinish)};
                 renderer.shadowCastingMode=ShadowCastingMode.Off;
             }
             var verts=new List<Vector3>(item.Paint.Count*4);
             var normals=new List<Vector3>(item.Paint.Count*4);
-            var triangles=new[]{new List<int>(),new List<int>(),new List<int>()};
+            var triangles=new[]{new List<int>(),new List<int>(),new List<int>(),new List<int>()};
             var size=item.Extents;
             foreach(var t in item.Paint){
                 float x=t.X*PaintCell-size.x*.5f,z=t.Z*PaintCell-size.z*.5f;
@@ -151,8 +195,8 @@ namespace Freezer.Foundation
                 for(int j=0;j<4;j++)normals.Add(Vector3.up*t.Face);
                 triangles[t.Colour].AddRange(t.Face>0?new[]{a,a+1,a+2,a,a+2,a+3}:new[]{a,a+2,a+1,a,a+3,a+2});
             }
-            var mesh=item.PaintMesh;mesh.Clear();mesh.SetVertices(verts);mesh.SetNormals(normals);mesh.subMeshCount=3;
-            for(int i=0;i<3;i++)mesh.SetTriangles(triangles[i],i);
+            var mesh=item.PaintMesh;mesh.Clear();mesh.SetVertices(verts);mesh.SetNormals(normals);mesh.subMeshCount=PaintColours.Length;
+            for(int i=0;i<triangles.Length;i++)mesh.SetTriangles(triangles[i],i);
             mesh.RecalculateBounds();
         }
     }

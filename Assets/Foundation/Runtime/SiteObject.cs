@@ -59,6 +59,15 @@ namespace Freezer.Foundation
         public List<JointData> Joints = new();
         public List<SurveyLineData> SurveyLines = new();
         public List<Vector3> Excavations = new();
+        public List<SoilDepositData> SoilDeposits;
+        public int EarthworkVersion, SoilLegacyCuts;
+        public float ShovelLoad;
+    }
+    [Serializable] public struct SoilDepositData
+    {
+        public Vector3 Point;
+        public int AfterExcavations;
+        public float ShovelAmount;
     }
     [Serializable] public sealed class NailData { public string NailId, BoardId; public Vector3 LocalPoint, LocalNormal; public int Strikes; public float DriveProgress; }
     [Serializable] public sealed class ToolPlacementData { public ToolKind Kind; public Vector3 Position; public Quaternion Rotation; }

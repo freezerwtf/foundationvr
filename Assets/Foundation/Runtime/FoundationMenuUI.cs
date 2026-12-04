@@ -52,7 +52,9 @@ namespace Freezer.Foundation
             if (workMenu) return;
             menuTab=0;
             EnsureUiFont();
-            menuMoveSpeed = Mathf.Clamp(PlayerPrefs.GetFloat("Foundation.menuMoveSpeed",menuMoveSpeed),0,2.2f);
+            menuTeleportEnabled = PlayerPrefs.GetInt("Foundation.teleportEnabled",0)!=0;
+            menuMoveSpeed = Mathf.Clamp(PlayerPrefs.GetFloat("Foundation.menuMoveSpeed",menuMoveSpeed),0,2.2f);
+            if(!menuTeleportEnabled && menuMoveSpeed<=0)menuMoveSpeed=1.8f;
             menuSnapAngle = Mathf.Clamp(PlayerPrefs.GetFloat("Foundation.menuSnapAngle",menuSnapAngle),15f,45f);
             menuSmoothTurn=PlayerPrefs.GetInt("Foundation.smoothTurn",0)!=0;
             menuShowHud = PlayerPrefs.GetInt("Foundation.menuShowHud",1)!=0;
@@ -374,7 +376,7 @@ namespace Freezer.Foundation
         void DrawGuide()
         {
             Label(menuPage,"Guide eyebrow","Using your tools",27,207,320,22,12,UiGold,FontStyle.Bold);
-            FieldCard(26,240,238,"01","CONTROLLERS","Left stick walks. Right stick turns. Hold it forward and release to teleport. Grip grabs; trigger uses. Hold B to recall.");
+            FieldCard(26,240,238,"01","CONTROLLERS","Left stick walks. Right stick turns. With teleport on, hold it forward and release. Grip grabs; trigger uses. Hold B to recall.");
             FieldCard(279,240,238,"02","HAND TRACKING","Set your controllers down with hand tracking enabled in Quest. Pinch right thumb and index to select. See Gestures for the full map.");
             FieldCard(532,240,238,"03","DESKTOP","WASD moves. Hold right mouse to look. E grabs or drops. Left click uses the item. Hold R to recall.");
             UiButton(menuPage,"START HANDS-ON TUTORIAL",26,378,293,39,()=>{CloseMenuUI();StartTutorial();},true,true);
@@ -400,13 +402,14 @@ namespace Freezer.Foundation
             Fill(menuPage,"Left hand card",403,242,367,164,UiSurface);
             Label(menuPage,"Left hand","LEFT HAND",420,250,331,24,18,UiGold,FontStyle.Bold);
             Label(menuPage,"Left hand controls",
-                "INDEX + THUMB  |  Use held right-hand tool.\nMIDDLE + THUMB  |  Aim, then release to teleport.\nRING + THUMB  |  Open this menu.",
+                "INDEX + THUMB  |  Use held right-hand tool.\nMIDDLE + THUMB  |  Aim and release with teleport on.\nRING + THUMB  |  Open this menu.",
                 420,277,331,116,16,UiCream,FontStyle.Normal,TextAnchor.UpperLeft);
         }
 
         void SaveUiPreferences()
         {
-            PlayerPrefs.SetFloat("Foundation.menuMoveSpeed",menuMoveSpeed);
+            PlayerPrefs.SetFloat("Foundation.menuMoveSpeed",menuMoveSpeed);
+            PlayerPrefs.SetInt("Foundation.teleportEnabled",menuTeleportEnabled?1:0);
             PlayerPrefs.SetFloat("Foundation.menuSnapAngle",menuSnapAngle);
             PlayerPrefs.SetInt("Foundation.smoothTurn",menuSmoothTurn?1:0);
             PlayerPrefs.SetInt("Foundation.menuShowHud",menuShowHud?1:0);
@@ -417,19 +420,27 @@ namespace Freezer.Foundation
         void DrawOptions()
         {
             Label(menuPage,"Options eyebrow","Comfort and display",27,207,550,24,12,UiGold,FontStyle.Bold);
+            UiButton(menuPage,"FOOTING GUIDE",455,201,146,34,()=>{menuTab=11;DrawMenuPage();},false,true,display:"Mixer guide");
             UiButton(menuPage,"CREDITS",610,201,146,34,()=>{menuTab=9;DrawMenuPage();},false,true);
-            OptionRow(244,"Locomotion","Teleport stays available",menuMoveSpeed==0?"TELEPORT ONLY":menuMoveSpeed<1.6f?"SLOW":menuMoveSpeed<2.08f?"NORMAL":"FAST",
-                ()=>{menuMoveSpeed=menuMoveSpeed==0?1.4f:menuMoveSpeed<1.6f?1.8f:menuMoveSpeed<2.08f?2.2f:0;SaveUiPreferences();DrawMenuPage();});
-            OptionRow(287,"Turning","Right stick Â· snap angle or smooth",menuSmoothTurn?"SMOOTH":menuSnapAngle<20f?"15 DEG":menuSnapAngle<40f?"30 DEG":"45 DEG",
+            OptionRow(241,"Walk speed","Left stick moves you",menuMoveSpeed==0?"TELEPORT ONLY":menuMoveSpeed<1.6f?"SLOW":menuMoveSpeed<2.08f?"NORMAL":"FAST",
+                ()=>{menuMoveSpeed=menuMoveSpeed==0?1.4f:menuMoveSpeed<1.6f?1.8f:menuMoveSpeed<2.08f?2.2f:menuTeleportEnabled?0:1.4f;SaveUiPreferences();DrawMenuPage();});
+            OptionRow(281,"Turning","Right stick Â· snap angle or smooth",menuSmoothTurn?"SMOOTH":menuSnapAngle<20f?"15 DEG":menuSnapAngle<40f?"30 DEG":"45 DEG",
                 ()=>{
                     if(menuSmoothTurn){menuSmoothTurn=false;menuSnapAngle=15f;}
                     else if(menuSnapAngle>=40f)menuSmoothTurn=true;
                     else menuSnapAngle=menuSnapAngle<20f?30f:45f;
                     SaveUiPreferences();DrawMenuPage();
                 });
-            OptionRow(330,"Tool pointer","The menu always keeps its pointer",menuShowRay?"VISIBLE":"HIDDEN",
+            OptionRow(321,"Teleport","Aim with right stick forward",menuTeleportEnabled?"ON":"OFF",
+                ()=>{
+                    menuTeleportEnabled=!menuTeleportEnabled;
+                    if(!menuTeleportEnabled && menuMoveSpeed<=0)menuMoveSpeed=1.8f;
+                    SaveUiPreferences();DrawMenuPage();
+                });
+
+            OptionRow(361,"Tool pointer","The menu always keeps its pointer",menuShowRay?"VISIBLE":"HIDDEN",
                 ()=>{menuShowRay=!menuShowRay;SaveUiPreferences();DrawMenuPage();});
-            OptionRow(373,"Field notes","Show prompts and tutorial hints",menuShowHud?"VISIBLE":"HIDDEN",
+            OptionRow(401,"Field notes","Show prompts and tutorial hints",menuShowHud?"VISIBLE":"HIDDEN",
                 ()=>{menuShowHud=!menuShowHud;SaveUiPreferences();DrawMenuPage();});
         }
 
