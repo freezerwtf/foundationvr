@@ -45,7 +45,7 @@ namespace Freezer.Foundation
                 BuildFabricationBenches();
                 BuildStores();
             }
-            BuildMixer();
+
             BuildWorkshopSwitchgear();
 
             BuildPaletteTool(ToolKind.Hammer,new(-1.17f,1.60f,6.46f));
@@ -55,8 +55,8 @@ namespace Freezer.Foundation
             BuildPaletteTool(ToolKind.Welder,new(-2.35f,1.21f,6.20f));
             BuildPaletteTool(ToolKind.Trowel,new(1.42f,1.19f,6.32f));
             BuildPaletteTool(ToolKind.Shovel,new(-3.10f,.72f,1.42f));
-            BuildPaletteTool(ToolKind.NailGun,new(-1.15f,1.21f,6.29f));
-            BuildPaletteTool(ToolKind.ConcreteBucket,new(2.47f,.245f,5.63f));
+
+
             // All layouts share the same hidden tool inventory.
             BuildPaletteTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
             BuildPaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));

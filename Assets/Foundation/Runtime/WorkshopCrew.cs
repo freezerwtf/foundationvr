@@ -15,7 +15,7 @@ namespace Freezer.Foundation
         const int CrewPort=46731;
         static readonly string[] Callsigns={"Atlas","Cedar","Flint","Juniper","Maple","Slate"};
         int badgeIndex;
-        static readonly string[] CrewTools={"Brick","Timber","Steel","Mark","Join","Dig","Move","Inspect"};
+        static readonly string[] CrewTools={"Brick","Timber","Steel","Mark","Join","Dig","Move"};
         [Serializable] sealed class Packet
         {
             public string kind,code,token,tool;
@@ -160,7 +160,7 @@ namespace Freezer.Foundation
                     deadline=CrewTime+15;
                 }
                 if(CrewTime>deadline)throw new TimeoutException();
-                if(authenticated && wire.Idle){FlushMixerMotion();if(wire.Idle)TransmitCrew();}
+                if(authenticated && wire.Idle)TransmitCrew();
                 if(remoteBody)
                 {
                     // Both people may occupy the spawn point. Keep peer geometry clear of the eyes.
@@ -188,10 +188,7 @@ namespace Freezer.Foundation
                 RefreshCrewUI();return;
             }
             if(p.kind=="pose"){ApplyPeerPose(p);return;}
-            if(p.kind=="mixer" || p.kind=="roll"){
-                ReceiveMixerCommand(p);
-                return;
-            }
+            if(p.kind=="mixer" || p.kind=="roll")return;
             if(p.kind!="edit")throw new InvalidDataException();
             if(p.tool=="rackGrab" || p.tool=="rackCarry" || p.tool=="rackDrop"){ReceiveRackCommand(p);return;}
             if(p.tool=="sawGrab" || p.tool=="sawPose" || p.tool=="sawDrop"){ReceiveSawCommand(p);return;}
@@ -228,13 +225,13 @@ namespace Freezer.Foundation
             switch(p.kind){
                 case "pose":ApplyPeerPose(p);break;
                 case "role":if(!p.editor){if(SpawnPaletteOpen)CloseSpawnPalette();CancelGuestRack();CancelGuestSaw();mixerPosePending=false;StopMixerTransport();}crewEpoch=p.epoch;crewEditor=p.editor;RefreshCrewUI();Tell(crewEditor?"Editor access granted.":"Viewer access active.");break;
-                case "site":ValidateWorkshop(p.world);siteBorrowed=true;ApplyReplica(p.world);SetCrewGarage(p.lights,p.shutter);SetShutterTravel(p.world.Shutter!=null?p.world.Shutter.Travel:(p.shutter?1f:0f));replicaRevision=p.revision;AttachGuestRack();RefreshCrewUI();break;
+                case "site":RemoveRetiredWorkshopItems(p.world);ValidateWorkshop(p.world);siteBorrowed=true;ApplyReplica(p.world);SetCrewGarage(p.lights,p.shutter);SetShutterTravel(p.world.Shutter!=null?p.world.Shutter.Travel:(p.shutter?1f:0f));replicaRevision=p.revision;AttachGuestRack();RefreshCrewUI();break;
                 case "sawGrant":GrantGuestSaw(p);break;
                 case "sawRevoke":if(p.code==guestSawRequest)CancelGuestSaw();break;
                 case "rackGrant":GrantGuestRack(p);break;
                 case "rackRevoke":if(p.code==guestRackRequest)CancelGuestRack();break;
                 case "move":
-                    if(p.mixer!=null)SyncMixerPose(p.mixer);
+
                     if(p.motion==null||p.motion.Length>400+tools.Count)throw new InvalidDataException();
                     foreach(var m in p.motion){
                         if(m==null||m.id==null||!FinitePoint(m.p)||!Unit(m.q))throw new InvalidDataException();
@@ -245,7 +242,7 @@ namespace Freezer.Foundation
                         }
                     }
                     break;
-                case "mixerStop":if(p.mixer==null)throw new InvalidDataException();SyncMixerPose(p.mixer,true);break;
+                case "mixerStop":break;
                 case "reply":
                     if(string.IsNullOrEmpty(p.code) || p.code.Length>160)throw new InvalidDataException();
                     Tell(p.code);break;
@@ -275,7 +272,7 @@ namespace Freezer.Foundation
                     }
                     return;
                 }
-                if(mixerCorrection){Send(new Packet{kind="mixerStop",mixer=CaptureMixerPose()});mixerCorrection=false;return;}
+
                 if(roleDirty){Send(new Packet{kind="role",editor=crewEditor,epoch=crewEpoch});roleDirty=false;return;}
                 if(pendingReply!=null){Send(new Packet{kind="reply",code=pendingReply});pendingReply=null;return;}
                 if(CrewTime>=nextSnapshot && (sentRevision!=crewRevision || sentAccepted!=orderAccepted || sentSigned!=signedOrders)){
@@ -294,12 +291,8 @@ namespace Freezer.Foundation
                         sentMotion[id]=new Pose(t.position,t.rotation);
                         changed.Add(new Movable{id=id,p=t.position,q=t.rotation});
                     }
-                    var machine=CaptureMixerPose();
-                    bool rolled=sentMixer==null || (machine.Ground-sentMixer.Ground).sqrMagnitude>.000016f ||
-                        Mathf.Abs(Mathf.DeltaAngle(machine.Heading,sentMixer.Heading))>.4f;
-                    if(changed.Count>0||rolled){
-                        Send(new Packet{kind="move",motion=changed.ToArray(),mixer=rolled?machine:null});
-                        if(rolled)sentMixer=machine;
+                    if(changed.Count>0){
+                        Send(new Packet{kind="move",motion=changed.ToArray()});
                         return;
                     }
                 }
@@ -367,7 +360,7 @@ namespace Freezer.Foundation
                 case "Mark":return MarkAt(hit);
                 case "Join":
                     if(!target)return false;
-                    if(target.Stock==StockKind.Concrete)return AnchorFooting(target,hit.point);
+
                     if(target.Stock==StockKind.Timber || IsSteelStock(target.Stock))return false; // No client shortcut around physical joining.
                     int links=joints.Count;JoinNear(target);return links<joints.Count;
                 case "Dig":return hit.collider is TerrainCollider && Excavate(hit.point);
@@ -390,7 +383,7 @@ namespace Freezer.Foundation
         void RequestCrewBuild(RaycastHit hit)
         {
             if(!authenticated || !crewEditor){Tell("Viewer access. The host can grant editing.");return;}
-            if(CrewTools[crewTool]=="Inspect"){Tell("Aim at a poured footing to check its cure.");return;}
+
             if(!Send(new Packet{kind="edit",tool=CrewTools[crewTool],epoch=crewEpoch,revision=replicaRevision,point=hit.point}))
                 Tell("Connection busy. Try that action again.");
         }
@@ -428,8 +421,8 @@ namespace Freezer.Foundation
                 soil.SetHeights(0,0,h);digs.Clear();ResetEarthwork();
             }
             ReplayEarthwork(w);
-            RestoreConcrete(w.Concrete);ApplySurveyReplica(w.SurveyLines);
-            if(w.Mixer!=null)SyncMixerPose(w.Mixer);
+            ApplySurveyReplica(w.SurveyLines);
+
             signedOrders=w.SignedOrders;orderAccepted=w.OrderAccepted;
         }
 

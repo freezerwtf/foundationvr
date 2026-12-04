@@ -244,7 +244,7 @@ namespace Freezer.Foundation
             shape.GetComponent<MeshRenderer>().SetPropertyBlock(timberUV);
         }
 
-        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.ConcreteBucket,ToolKind.NailGun,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush};
+        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush};
         static bool ToolVisualSpec(ToolKind kind,out string model,out Vector3 center,out Vector3 dimensions,out Vector3 angles)
         {
             model = null;

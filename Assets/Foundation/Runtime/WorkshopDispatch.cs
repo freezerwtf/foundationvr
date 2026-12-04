@@ -7,16 +7,16 @@ namespace Freezer.Foundation
 {
     public sealed partial class FoundationWorld
     {
-        static readonly string[] Orders={"Bench repair","Guard rail","Masonry plinth","Service footing"};
+        static readonly string[] Orders={"Bench repair","Guard rail","Masonry plinth"};
         static readonly string[] Briefs={
             "Mark timber with the pencil. Cut a rail between 0.35 and 0.75 m long and fasten it to another timber piece. Leave a pencil mark on the rail.",
             "Order steel at the rack. Place two lengths beside one another and weld them. Together they must measure at least 1.75 m.",
             "Build a single connected run of three bricks. Set each joint with the trowel.",
-            "Dig 3 holes at least 60 cm apart. For each: 1 cement bag, 2 ballast scoops, 2 water measures. Mix, roll the outlet over a hole and tip. Allow 32 seconds of play to cure."
+
         };
         int signedOrders;
         bool orderAccepted,unreadableSlot,restoredBackup,pendingBackup;
-        static readonly string[] FieldTasks={"Bench repair - Mark and cut a 35-75 cm rail.","Guard rail - Weld two steel lengths together.","Masonry plinth - Join three bricks with the trowel.","Service footing - Dig, batch concrete, pour and cure three footings."};
+        static readonly string[] FieldTasks={"Bench repair - Mark and cut a 35-75 cm rail.","Guard rail - Weld two steel lengths together.","Masonry plinth - Join three bricks with the trowel."};
         string OrderHint=>signedOrders<Orders.Length?FieldTasks[signedOrders]:"All work orders signed";
 
         void SelectSlot(int slot)
@@ -28,7 +28,7 @@ namespace Freezer.Foundation
 
         void ResetWorkshop()
         {
-            ResetSurvey();ResetConcrete();ResetMixerPose();SetShutterTravel(0);
+            ResetSurvey();ResetConcrete();SetShutterTravel(0);
             crewRevision++;Release(ref held);Release(ref leftHeld);Recall();CloseSupply();
             foreach(var tool in tools)if(tool && tool.PaletteManaged){tool.PaintCharge=0;tool.gameObject.SetActive(false);}
             paintDip=null;paintSurface=null;
@@ -43,7 +43,7 @@ namespace Freezer.Foundation
 
         bool InspectOrder()
         {
-            if(signedOrders==3)return InspectFooting();
+
             var map=pieces.ToDictionary(x=>x.Id);
             var neighbors=new System.Collections.Generic.Dictionary<string,System.Collections.Generic.HashSet<string>>();
             foreach(var joint in joints)

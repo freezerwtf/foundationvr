@@ -18,7 +18,7 @@ namespace Freezer.Foundation
         readonly string[] lessons={
             "Open Spawn Items, place a hammer, and pick it up","Open Spawn Items and place timber",
             "Use the pencil on timber","Use the hand saw to cut the timber",
-            "Join touching timber with the hammer, nail gun or drill","Hold recall to return the tools","Save the world"
+            "Join touching timber with the hammer or drill","Hold recall to return the tools","Save the world"
         };
         readonly string[] milestones={"Grab","Supply","Mark","Cut","Join","Recall","Save"};
         Transform eyes, rightAim, leftAim;
@@ -117,7 +117,7 @@ namespace Freezer.Foundation
         void Update()
         {
             UpdateCrew();
-            TickConcrete(Time.deltaTime);
+
             var right=XR.InputDevices.GetDeviceAtXRNode(XR.XRNode.RightHand);
             var left=XR.InputDevices.GetDeviceAtXRNode(XR.XRNode.LeftHand);
             var head=XR.InputDevices.GetDeviceAtXRNode(XR.XRNode.Head);
@@ -183,7 +183,7 @@ namespace Freezer.Foundation
             if(menuButton&&!_handMenuPressed){if(!SpawnPaletteOpen)ToggleMenuUI();}
             _handMenuPressed=menuButton;
             bool menuOpen=IsMainMenuOpen();
-            if(menuOpen){EndMixerTiltGrip(false);EndMixerTiltGrip(true);}
+
             if(menuOpen||teleportConsumed||(hardwareXR && menuMoveSpeed==0)){move=Vector2.zero;walkingVelocity=Vector3.zero;}
             MovePlayer(move,hardwareXR?Mathf.Clamp(menuMoveSpeed,.8f,3f):2.4f);
             if(!hardwareXR)
@@ -216,8 +216,8 @@ namespace Freezer.Foundation
             bool opticalUse=rightIsOptical&&held&&held.IsTool&&(rightMiddle||(leftIsOptical&&lg&&leftAction==null&&!leftInspects&&leftHeld==null));
             if(!teleportConsumed)
             {
-                bool rightRoll=!menuOpen && !held && g && !rightGrip && (TrySurveyGrip(false,rightAnchor) || TryShutterGrip(false,rightAnchor,rightHit) || TryMixerWashGrip(false,rightAnchor) || TryMixerTiltGrip(false,rightAnchor) || TryMixerGrip(false,rightAnchor,rightHit));
-                bool leftRoll=!menuOpen && !leftHeld && lg && !leftGrip && (TrySurveyGrip(true,leftAnchor) || TryShutterGrip(true,leftAnchor,leftHit) || TryMixerWashGrip(true,leftAnchor) || TryMixerTiltGrip(true,leftAnchor) || TryMixerGrip(true,leftAnchor,leftHit));
+                bool rightRoll=!menuOpen && !held && g && !rightGrip && (TrySurveyGrip(false,rightAnchor) || TryShutterGrip(false,rightAnchor,rightHit));
+                bool leftRoll=!menuOpen && !leftHeld && lg && !leftGrip && (TrySurveyGrip(true,leftAnchor) || TryShutterGrip(true,leftAnchor,leftHit));
                 if(!rightRoll){
                     if(opticalRightSelect&&!rightGrip)Use(rightHit);
                     else if(!menuOpen&&g&&!rightGrip && !TryRackGrab(rightAnchor,rightHit,ref held) && !TryGuestSawGrab(rightAnchor,rightHit,false))TryNearGrab(rightAnchor,rightHit,ref held);
@@ -231,27 +231,18 @@ namespace Freezer.Foundation
                 if(!menuOpen && opticalUse&&!opticalActionWasPressed)Use(rightHit);
             }
             UpdateSurveyGrip(menuOpen || teleportConsumed,g,lg);
-            UpdateMixerContacts(menuOpen || teleportConsumed,rightTracked && !held,leftTracked && !leftHeld,g,lg);
-            if(mixerTiltGrip && mixerTiltGripLeft && lg && leftTracked)UpdateMixerTiltGrip(leftAnchor);
-            if(mixerTiltGrip && !mixerTiltGripLeft && g && rightTracked)UpdateMixerTiltGrip(rightAnchor);
+
             if(shutterGripRight && g && rightTracked)UpdateShutterGrip(rightAnchor);
             if(shutterGripLeft && lg && leftTracked)UpdateShutterGrip(leftAnchor);
-            if(!g&&rightGrip){bool rack=held && held.Id==guestRackItem;var item=held;EndGuestRack(false);EndGuestSaw(false);EndShutterGrip(false);EndMixerGrip(false);EndMixerTiltGrip(false);Release(ref held);if(rack && item)item.Body.isKinematic=true;}
-            if(!lg&&leftGrip){bool rack=leftHeld && leftHeld.Id==guestRackItem;var item=leftHeld;EndGuestRack(true);EndGuestSaw(true);EndShutterGrip(true);EndMixerGrip(true);EndMixerTiltGrip(true);Release(ref leftHeld);if(rack && item)item.Body.isKinematic=true;}
-            bool nailerPressed=(use&&!trigger)||(opticalUse&&!opticalActionWasPressed);
+            if(!g&&rightGrip){bool rack=held && held.Id==guestRackItem;var item=held;EndGuestRack(false);EndGuestSaw(false);EndShutterGrip(false);Release(ref held);if(rack && item)item.Body.isKinematic=true;}
+            if(!lg&&leftGrip){bool rack=leftHeld && leftHeld.Id==guestRackItem;var item=leftHeld;EndGuestRack(true);EndGuestSaw(true);EndShutterGrip(true);Release(ref leftHeld);if(rack && item)item.Body.isKinematic=true;}
+
             opticalActionWasPressed=opticalUse;
             UpdateDrillAudio(!menuOpen&&!teleportConsumed&&(use||opticalUse)?held:null);
             if(rightTracked)UpdateGrip(held,rightAnchor, hardwareXR || (CrewGuest && held && held.Id==guestRackItem) ? .048f : .60f);
             if(leftTracked)UpdateGrip(leftHeld,leftAnchor,.048f);
             UpdateGuestRack();UpdateGuestSaw();
-            if(!menuOpen)UpdatePhysicalCement(held,leftHeld,Time.deltaTime);else UpdatePhysicalCement(null,null,0);
-            if(!menuOpen)UpdatePhysicalWater(held,leftHeld,Time.deltaTime);else UpdatePhysicalWater(null,null,0);
-            if(!menuOpen)UpdatePhysicalAggregate(held,leftHeld,Time.deltaTime);else UpdatePhysicalAggregate(null,null,0);
-            if(!menuOpen && !teleportConsumed){
-                UpdatePhysicalBucket(rightTracked?held:null,leftTracked?leftHeld:null,Time.deltaTime);
-                UpdateMixerGroundPour(rightTracked?held:null,leftTracked?leftHeld:null,Time.deltaTime);
-            }else{UpdatePhysicalBucket(null,null,0);ResetMixerGroundPour();}
-            if(!menuOpen)UpdatePhysicalTrowel(held,leftHeld);else UpdatePhysicalTrowel(null,null);
+            if(!menuOpen && !teleportConsumed)UpdatePhysicalAggregate(held,leftHeld,Time.deltaTime);else UpdatePhysicalAggregate(null,null,0);
             if(!menuOpen)UpdatePhysicalPaint(rightTracked?held:null,leftTracked?leftHeld:null);else UpdatePhysicalPaint(null,null);
             if(!menuOpen)UpdateDrywall(rightTracked?held:null,leftTracked?leftHeld:null,rightAnchor,leftAnchor,g&&rightTracked,lg&&leftTracked);
             else {scoreTarget=null;snapTarget=null;}
@@ -259,7 +250,7 @@ namespace Freezer.Foundation
             else UpdatePhysicalCarving(null,null);
             if(!menuOpen){
                 UpdatePhysicalNails(held,leftHeld);
-                if(nailerPressed && !teleportConsumed)TryApplyNailer(held);
+
                 UpdatePhysicalScrews(held,!teleportConsumed && (use || opticalUse),Time.deltaTime);
                 UpdatePhysicalWeld(held,!teleportConsumed && (use || opticalUse),Time.deltaTime);
             }else{hammerHeadKnown=false;ResetWeldContact();}
@@ -330,7 +321,7 @@ namespace Freezer.Foundation
             }
 
             if(!tutorialPaused && tutorial>=0&&tutorial<lessons.Length) line="Tutorial "+(tutorial+1)+"/"+lessons.Length+": "+lessons[tutorial]+"\n"+line;
-            if(!menuOpen && concreteGuideStep>0)line=ConcreteGuideHint();
+
             if(false && orderAccepted && showOrderInField && (tutorialPaused || tutorial<0 || tutorial>=lessons.Length) && string.IsNullOrEmpty(line))line=OrderHint;
             if(rec&&!recalledThisPress)line="Return tools: "+Mathf.RoundToInt(100*recall/RecallSeconds)+"%";
             else if(Time.unscaledTime<noticeUntil)line=notice+"\n"+line;
@@ -446,16 +437,11 @@ namespace Freezer.Foundation
             var hit=h.Value;
             var b=hit.collider.GetComponentInParent<SiteAction>();
             if(IsMainMenuOpen() && (!b || !b.transform.IsChildOf(workMenu)))return;
-            if(hardwareXR && hit.collider.GetComponentInParent<MixerControl>())return; // XR uses the physical contacts, not the aim-and-trigger shortcut.
-            if(!IsMainMenuOpen() && InspectionHandFree && InspectPouredFooting(hit.collider.GetComponentInParent<SiteObject>()))return;
+
+
             if(CrewGuest && !IsMainMenuOpen()){
                 if(hit.collider.GetComponent<RackPickup>()){Tell("Only the host can take stock directly from this rack.");return;}
-                var machine=b ? b.GetComponentInParent<MixerControl>() : null;
-                if(machine){
-                    if(machine.ActionKey=="roll")b.Run?.Invoke();else RequestMixerAction(machine.ActionKey,hit.point);
-                    Feedback(.23f);
-                }
-                else RequestCrewBuild(hit);
+                RequestCrewBuild(hit);
                 return;
             }
             if(b){b.Run?.Invoke();Feedback(.23f);return;}
@@ -467,10 +453,7 @@ namespace Freezer.Foundation
                 UseDesktopShovel(hit.point);
                 return;
             }
-            if(held.Tool==ToolKind.ConcreteBucket&&hit.collider.GetComponent<TerrainCollider>())
-            {
-                Tell("Load cement, aggregate and water at the mixer, then tip the drum over the excavation.");return;
-            }
+
             if(!target||target.IsTool)return;
             switch(held.Tool)
             {
@@ -479,11 +462,11 @@ namespace Freezer.Foundation
                 case ToolKind.HandSaw:
                     break; // A cut requires blade contact and repeated physical strokes.
                 case ToolKind.Hammer:
-                case ToolKind.NailGun:
+
                     break; // Timber nails require a seated nail and physical hammer strikes.
                 case ToolKind.Drill:
                     if(hardwareXR && (!held.WorkingTip || (held.WorkingTip.position-hit.point).sqrMagnitude>.055f*.055f))break;
-                    if(target.Stock==StockKind.Concrete){if(AnchorFooting(target,hit.point))Feedback(.44f);break;}
+
                     if(target.Stock==StockKind.Drywall)FastenDrywall(target,hit.point);
                     break; // Timber screws require local bit contact while powered.
 
@@ -528,7 +511,7 @@ namespace Freezer.Foundation
             // Discard an aimed teleport without committing its landing on reacquisition.
             if(!headSuspended){
                 headSuspended=true; roomHeadKnown=false; walkingVelocity=Vector3.zero;
-                StopMixerTransport();EndMixerTiltGrip(false);EndMixerTiltGrip(true);
+
                 HandleTeleport(false,rightAim,false);
                 teleportWasOptical=false;
                 rightGrip=leftGrip=trigger=recallHeld=opticalActionWasPressed=_handMenuPressed=false;

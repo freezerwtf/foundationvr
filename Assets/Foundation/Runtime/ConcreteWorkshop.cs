@@ -154,25 +154,23 @@ namespace Freezer.Foundation
         }
         void UpdatePhysicalAggregate(SiteObject right,SiteObject left,float dt)
         {
-            if(CrewGuest || !mixerYoke || !mixerFrame){tippingAggregate=null;aggregatePourTime=0;return;}
+            if(CrewGuest){tippingAggregate=null;aggregatePourTime=0;return;}
             var bucket=right && !right.IsTool && right.Stock==StockKind.AggregateBucket?right:
                 left && !left.IsTool && left.Stock==StockKind.AggregateBucket?left:null;
             if(!bucket || bucket.SupplyUnits<=0 || bucket.transform.up.y>.26f){tippingAggregate=null;aggregatePourTime=0;return;}
             var rim=BucketAperture(bucket);
-            var mouth=mixerYoke.position+Vector3.up*.25f+mixerFrame.forward*.13f;
-            bool overMixer=(rim-mouth).sqrMagnitude<.36f*.36f;
+
             if(tippingAggregate!=bucket || (rim-tippingAggregateOrigin).sqrMagnitude>.12f*.12f){
                 tippingAggregate=bucket;tippingAggregateOrigin=rim;aggregatePourTime=0;
             }
             aggregatePourTime+=Mathf.Clamp(dt,0,.10f);
             if(aggregatePourTime<.62f)return;
             aggregatePourTime=0;
-            bool accepted=overMixer?MixerAction("aggregate",rim):TrySpreadGravel(rim);
+            bool accepted=TrySpreadGravel(rim);
             if(!accepted)return;
             bucket.SupplyUnits=RemainingAggregate(bucket.SupplyUnits,true);
             RefreshAggregateFill(bucket);crewRevision++;Feedback(.20f);
-            if(overMixer){physicalAggregateOrigin=rim;physicalAggregateOriginUntil=Time.unscaledTime+1f;}
-            else{physicalAggregateOrigin=rim;FeedEffect("gravel",.46f);}
+            Tell("Gravel spread.");
         }
         bool TrySpreadGravel(Vector3 rim)
         {

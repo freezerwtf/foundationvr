@@ -84,18 +84,18 @@ namespace Freezer.Foundation
             Label(menuPage,"Pause heading","Paused",268,92,260,52,32,UiCream,FontStyle.Bold);
             UiButton(menuPage,"RESUME",268,135,264,43,CloseMenuUI,true,display:"Resume");
 
-            UiButton(menuPage,"FOOTING GUIDE",268,184,264,43,()=>{menuTab=11;DrawMenuPage();},display:"Mixer guide");
-            UiButton(menuPage,"ONLINE",268,233,264,43,OpenCrew,display:"Online room");
-            UiButton(menuPage,"OPTIONS",268,282,264,43,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
-            UiButton(menuPage,"MAIN MENU",268,331,264,43,ReturnToTitle,display:"Save and return");
+
+            UiButton(menuPage,"ONLINE",268,184,264,43,OpenCrew,display:"Online room");
+            UiButton(menuPage,"OPTIONS",268,233,264,43,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
+            UiButton(menuPage,"MAIN MENU",268,282,264,43,ReturnToTitle,display:"Save and return");
         }
 
         int spawnCategory;
-        static readonly string[] SpawnGroups={"Wood","Metal","Bricks & Blocks","Concrete","Drywall","Tools","Props","Other"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13},new[]{1,10,14},new[]{2},new[]{4,6,8},new[]{3,15},new int[0],new[]{9},new[]{5,7,11}};
+        static readonly string[] SpawnGroups={"Wood","Metal","Bricks","Drywall","Tools","Props","Other"};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13},new[]{1,10,14},new[]{2},new[]{3,15},new int[0],new[]{8,9},new[]{5,7,11}};
         void SelectSpawnCategory(int category)
         {
-            spawnCategory=category;showSpawnTools=category==5;
+            spawnCategory=category;showSpawnTools=category==4;
             spawnSelected=false;ClearSpawnGhost();DrawMenuPage();
         }
         void DrawMaterials()
@@ -106,9 +106,9 @@ namespace Freezer.Foundation
             Label(menuPage,"Spawn heading","Spawn Items",20,9,545,46,30,UiCream,FontStyle.Bold);
             UiButton(menuPage,"CLOSE",681,13,98,36,CloseSpawnPalette,display:"Close");
             for(int category=0;category<SpawnGroups.Length;category++){
-                if(CrewGuest && (category==5 || !SpawnGroupItems[category].Any(i=>CrewMaterialAllowed(i,0))))continue;
+                if(CrewGuest && (category==4 || !SpawnGroupItems[category].Any(i=>CrewMaterialAllowed(i,0))))continue;
                 int selected=category;
-                UiButton(menuPage,category==5?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
+                UiButton(menuPage,category==4?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
                     ()=>SelectSpawnCategory(selected),spawnCategory==category,display:SpawnGroups[category]);
             }
             string[] names={"Timber board","Steel bar","Brick","Plasterboard","Cement powder","Nail","Watering can","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster"};
@@ -118,7 +118,7 @@ namespace Freezer.Foundation
                 foreach(var kind in PaletteToolKinds){
                     if(CrewGuest || !tools.Any(t=>t && t.PaletteManaged && t.Tool==kind))continue;
                     var selected=kind;int x=238+(slot%3)*181,y=102+(slot/3)*53;slot++;
-                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.ConcreteBucket?"Concrete bucket":kind==ToolKind.NailGun?"Nail gun":kind==ToolKind.Welder?"Welding torch":kind.ToString();
+                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind.ToString();
                     string id=kind==ToolKind.UtilityKnife?"TOOL UTILITY KNIFE":"TOOL "+kind.ToString().ToUpperInvariant();
                     UiButton(menuPage,id,x,y,169,45,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
                 }
@@ -142,7 +142,7 @@ namespace Freezer.Foundation
                     }
                 }
             }
-            if(spawnCategory==4)Label(menuPage,"Plaster help","Scoop plaster with the trowel; stroke a broad board face.",238,233,540,68,18,UiMute);
+            if(spawnCategory==3)Label(menuPage,"Plaster help","Scoop plaster with the trowel; stroke a broad board face.",238,233,540,68,18,UiMute);
             Label(menuPage,"Placement hint",spawnSelected?"Aim the ray and press trigger to place.":"Select an item to preview it.",238,354,540,40,18,UiCream);
             Label(menuPage,"Cancel hint","Close with A or the Close button.",238,396,540,31,16,UiMute);
         }

@@ -15,14 +15,14 @@ namespace Freezer.Foundation
         GameObject shovelSoilVisual;
         Mesh shovelSoilMesh;
         bool digArmed,haveDigSample,soilDumpArmed;
-        float digPreviousGap,digRaisedY,nextBladeDig,shovelLoad;
+        float digPreviousGap,digRaisedY,nextBladeDig,shovelLoad,moundRakeTravel;
         int legacyEarthworkCuts;
         bool earthworkReplay;
         Vector3 digPreviousEdge;
 
         void ResetShovelStroke()
         {
-            digShovel=null;digArmed=haveDigSample=soilDumpArmed=false;
+            digShovel=null;digArmed=haveDigSample=soilDumpArmed=false;moundRakeTravel=0;
         }
 
         void ResetEarthwork()
@@ -67,6 +67,55 @@ namespace Freezer.Foundation
             return candidate is TerrainCollider terrainCollider && terrainCollider.terrainData==soil;
         }
 
+        const float LooseMoundHeight=.016f;
+        const float MoundReach=.070f;
+        static readonly Vector2[] ShovelProbes={new(1,0),new(-1,0),new(0,1),new(0,-1),new(.7071f,.7071f),new(-.7071f,.7071f),new(.7071f,-.7071f),new(-.7071f,-.7071f)};
+        float EarthGrade=>groundOrigin.y+soil.size.y*.5f;
+
+        static bool ShovelEntersMound(float previousGap,float gap,float drop,float travel,float bladeDown)
+        {
+            return previousGap>MoundReach && gap<=MoundReach && gap>=-.20f &&
+                   drop>=.043f && travel<=.40f && bladeDown>=.27f;
+        }
+
+        static float ShovelMoundRake(float current,float gap,float flatTravel,float frameTravel,float bladeDown)
+        {
+            if(gap>MoundReach || gap<-.20f || frameTravel>.40f || bladeDown<.23f)return 0;
+            return flatTravel>.003f?Mathf.Min(.085f,current+flatTravel):Mathf.Max(0,current-.007f);
+        }
+
+        bool FindShovelContact(Vector3 edge,Vector3 prior,SiteObject shovel,out Vector3 surface)
+        {
+            surface=default;
+            // Sample the motion segment as well as its endpoint. A mound can move out from under
+            // a slanted blade between two Quest frames even though the blade crossed its shoulder.
+            for(int i=0;i<5;i++){
+                var p=Vector3.Lerp(edge,prior,i*.16f);
+                if(!SoilCoordinates(p,out _,out _) || !OutdoorDigCentre(p))continue;
+                float height=SoilElevation(p);
+                float slack=height>EarthGrade+LooseMoundHeight?MoundReach:.028f;
+                if(p.y-height>slack || p.y-height<-.24f)continue;
+                if(SoilSurface(p,height+.29f,.46f,shovel,out surface))return true;
+            }
+            return false;
+        }
+
+        bool FindShovelDumpTarget(Vector3 scoop,SiteObject shovel,out Vector3 target)
+        {
+            if(!SoilSurface(scoop,scoop.y+.09f,4f,shovel,out target) || !OutdoorDigCentre(target))return false;
+            if(target.y<EarthGrade-.025f)return true;
+            // A user aiming at the reachable inner lip wants the hole instead of a new ridge.
+            float best=EarthGrade-.035f;
+            var lip=target;
+            foreach(var offset in ShovelProbes){
+                var p=lip+new Vector3(offset.x,0,offset.y)*.27f;
+                if(!SoilCoordinates(p,out _,out _) || !OutdoorDigCentre(p) || SoilElevation(p)>=best)continue;
+                if(!SoilSurface(p,scoop.y+.09f,4f,shovel,out var nearby) || nearby.y>=best)continue;
+                best=nearby.y;target=nearby;
+            }
+            return true;
+        }
+
         bool UpdateShovelStroke(SiteObject shovel)
         {
             if(CrewGuest || !shovel || !shovel.IsTool || shovel.Tool!=ToolKind.Shovel || !soil){
@@ -77,37 +126,46 @@ namespace Freezer.Foundation
             if(digShovel!=shovel){ResetShovelStroke();digShovel=shovel;}
             var edge=shovel.transform.TransformPoint(model.center-Vector3.up*(model.size.y*.48f));
             var scoop=shovel.transform.TransformPoint(model.center+new Vector3(0,-model.size.y*.38f,model.size.z*.24f));
-            if(!SoilCoordinates(edge,out _,out _)){digArmed=haveDigSample=false;return false;}
+            if(!SoilCoordinates(edge,out _,out _)){digArmed=haveDigSample=false;moundRakeTravel=0;return false;}
             if(shovelLoad>SoilNoiseEpsilon){
                 float faceUp=Vector3.Dot(shovel.transform.forward,Vector3.up);
-                if(faceUp>=.35f)soilDumpArmed=true;
-                if(!soilDumpArmed || faceUp>-.38f || Time.unscaledTime<nextBladeDig)return false;
-                if(!SoilSurface(scoop,scoop.y+.08f,4f,shovel,out var target))return false;
+                float clearance=scoop.y-SoilElevation(scoop);
+                // Simply lift the blade clear of the cut, then tip. A horizontal carry pose is
+                // optional; a release-height latch keeps the dirt from spilling at pickup.
+                if(clearance>=.19f && faceUp>=-.15f)soilDumpArmed=true;
+                if(!soilDumpArmed || faceUp>-.31f || Time.unscaledTime<nextBladeDig)return false;
+                if(!FindShovelDumpTarget(scoop,shovel,out var target))return false;
                 var deposited=DepositSoil(target,shovelLoad,true);
                 if(deposited<=SoilNoiseEpsilon)return false;
                 SetShovelLoad(shovelLoad-deposited,shovel);
-                soilDumpArmed=false;digArmed=haveDigSample=false;nextBladeDig=Time.unscaledTime+.24f;
+                soilDumpArmed=false;digArmed=haveDigSample=false;nextBladeDig=Time.unscaledTime+.14f;
                 Feedback(.16f);return true;
             }
             float bladeDown=Vector3.Dot(-shovel.transform.up,Vector3.down);
-            if(bladeDown<.66f){digArmed=haveDigSample=false;return false;}
             float height=SoilElevation(edge),gap=edge.y-height;
-            float travel=haveDigSample?Vector3.Distance(edge,digPreviousEdge):0;
-            if(travel>.32f){digArmed=false;haveDigSample=false;}
-            if(gap>=.115f && gap<=.85f){
+            bool isMound=height>EarthGrade+LooseMoundHeight;
+            float lip=isMound?MoundReach:.024f;
+            var prior=digPreviousEdge;
+            float travel=haveDigSample?Vector3.Distance(edge,prior):0;
+            if(travel>.40f){digArmed=false;haveDigSample=false;}
+            float flatTravel=haveDigSample?new Vector2(edge.x-prior.x,edge.z-prior.z).magnitude:0;
+            moundRakeTravel=isMound?ShovelMoundRake(moundRakeTravel,gap,flatTravel,travel,bladeDown):0;
+            bool rakedMound=moundRakeTravel>=.075f && flatTravel>.003f;
+            if(gap>=.083f && gap<=.85f){
                 if(!digArmed)digRaisedY=edge.y;else digRaisedY=Mathf.Max(digRaisedY,edge.y);
                 digArmed=true;
             }
             bool crossed=digArmed && haveDigSample &&
-                ShovelCrossesSurface(digPreviousGap,gap,digRaisedY-edge.y,travel,bladeDown);
+                (ShovelCrossesSurface(digPreviousGap,gap,digRaisedY-edge.y,travel,bladeDown) ||
+                 (isMound && ShovelEntersMound(digPreviousGap,gap,digRaisedY-edge.y,travel,bladeDown)));
             digPreviousGap=gap;digPreviousEdge=edge;haveDigSample=true;
-            if(!crossed){if(gap<=.024f || gap>.85f)digArmed=false;return false;}
+            if(!crossed && !rakedMound){if(gap<=lip || gap>.85f)digArmed=false;return false;}
             digArmed=false;
             if(Time.unscaledTime<nextBladeDig ||
-               !SoilSurface(edge,height+.26f,.45f,shovel,out var surface) ||
+               !FindShovelContact(edge,prior,shovel,out var surface) ||
                !ExcavateAmount(surface,true,false,out var captured))return false;
-            SetShovelLoad(captured,shovel);
-            nextBladeDig=Time.unscaledTime+.20f;Feedback(.26f);return true;
+            moundRakeTravel=0;SetShovelLoad(captured,shovel);
+            nextBladeDig=Time.unscaledTime+.14f;Feedback(.26f);return true;
         }
 
         // The replay brush is deterministic. We clip individual samples at the footprint

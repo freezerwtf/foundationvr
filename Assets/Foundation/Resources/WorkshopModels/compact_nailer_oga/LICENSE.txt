@@ -1,7 +1,0 @@
-Nailgun by HippoDevelopment.
-Source: https://opengameart.org/content/nailgun
-License: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
-Changes for Foundation: reoriented and rescaled four DAE meshes to FBX; atlas resized to 512 px.
-No sound, animation or Godot code from the source bundle is used.
-Original mesh bundle SHA-256: d143a826f197a25d63911d43d4adf558792faf055599fbe10541683e9578bedc
-Original texture bundle SHA-256: 26cd018822c6530d35366948e473f9c7911eb2543615abb572fb15c0319df795

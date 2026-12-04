@@ -237,8 +237,8 @@ namespace Freezer.Foundation
             if(menuTab==0){if(atTitle)DrawTitle();else DrawPause();return;}
             Fill(menuPage,"Panel back",0,0,800,438,UiInk);
             if(menuTab==9){DrawCredits();return;}
-            if(menuTab==10){DrawMixerCredit();return;}
-            if(menuTab==11){DrawFootingGuide();return;}
+
+
             if(menuTab==8){DrawCrew();return;}
             if(menuTab==5){DrawOrders();return;}
             if(menuTab==6){DrawWorkshops();return;}
@@ -300,7 +300,7 @@ namespace Freezer.Foundation
             }
             Fill(book,"Binding rule",24,419,365,1,PaperRule);
             SheetButton(book,"OPTIONS","Settings",24,426,96,43,()=>{menuTab=3;DrawMenuPage();});
-            SheetButton(book,"FOOTING GUIDE","Pour guide",136,426,111,43,()=>{menuTab=11;DrawMenuPage();});
+
             SheetButton(book,"HEIGHT","Height & fit",264,426,125,43,()=>{menuTab=4;DrawMenuPage();});
         }
 
@@ -363,7 +363,7 @@ namespace Freezer.Foundation
             Label(menuPage,"Hand art","Hands - Miodrag Sejic; bucket - Marcel Plagmann; can - Charles Nderitu (CC0)",26,285,746,32,19,UiCream);
             Label(menuPage,"Nailer license","Nailer: HippoDevelopment / OpenGameArt (CC BY 3.0), reoriented",26,320,746,25,18,UiCream);
             Label(menuPage,"Type license","Crimson Text and Barlow - SIL Open Font License",26,346,746,24,17,UiMute);
-            UiButton(menuPage,"MIXER CREDIT",27,376,292,44,()=>{menuTab=10;DrawMenuPage();},false,true);
+
         }
 
         void DrawMixerCredit()
@@ -420,7 +420,7 @@ namespace Freezer.Foundation
         void DrawOptions()
         {
             Label(menuPage,"Options eyebrow","Comfort and display",27,207,550,24,12,UiGold,FontStyle.Bold);
-            UiButton(menuPage,"FOOTING GUIDE",455,201,146,34,()=>{menuTab=11;DrawMenuPage();},false,true,display:"Mixer guide");
+
             UiButton(menuPage,"CREDITS",610,201,146,34,()=>{menuTab=9;DrawMenuPage();},false,true);
             OptionRow(241,"Walk speed","Left stick moves you",menuMoveSpeed==0?"TELEPORT ONLY":menuMoveSpeed<1.6f?"SLOW":menuMoveSpeed<2.08f?"NORMAL":"FAST",
                 ()=>{menuMoveSpeed=menuMoveSpeed==0?1.4f:menuMoveSpeed<1.6f?1.8f:menuMoveSpeed<2.08f?2.2f:menuTeleportEnabled?0:1.4f;SaveUiPreferences();DrawMenuPage();});

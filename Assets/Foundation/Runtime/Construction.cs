@@ -25,7 +25,7 @@ namespace Freezer.Foundation
         static bool ResolveSpawnSelection(int materialKind,int materialVariant,out StockKind stock,out Vector3 size)
         {
             stock=StockKind.Timber;size=default;
-            if(materialKind<0 || materialKind>15 || materialVariant<0 || materialVariant>2)return false;
+            if(materialKind<0 || materialKind>15 || materialKind==4 || materialKind==6 || materialVariant<0 || materialVariant>2)return false;
             stock=materialKind==0?StockKind.Timber:materialKind==1?StockKind.Steel:materialKind==2?StockKind.Brick:materialKind==3?StockKind.Drywall:materialKind==4?StockKind.CementBag:materialKind==5?StockKind.Nail:materialKind==6?StockKind.WaterCan:materialKind==7?StockKind.Screw:materialKind==8?StockKind.AggregateBucket:materialKind==9?StockKind.SurveyStake:materialKind==10?StockKind.SheetSteel:materialKind==12||materialKind==13?StockKind.Timber:materialKind==14?StockKind.Steel:StockKind.PaintPot;
             float length=materialVariant==0?.60f:materialVariant==1?1.20f:1.60f;
             size=materialKind==0?new Vector3(length,.055f,.135f):materialKind==1?new Vector3(length,.045f,.055f):materialKind==2?new Vector3(.20f,.065f,.10f):materialKind==3?new Vector3(1.20f,.0125f,.60f):materialKind==4?new Vector3(.45f,.16f,.30f):materialKind==5?new Vector3(.014f,.065f,.014f):materialKind==6?new Vector3(.26f,.26f,.50f):materialKind==7?new Vector3(.014f,.065f,.014f):materialKind==8?AggregateBucketSize:materialKind==9?StakeSize:materialKind==10?SheetSteelSize(materialVariant):materialKind==12?new Vector3(length,.038f,.089f):materialKind==13?new Vector3(length,.095f,.095f):materialKind==14?new Vector3(length,.008f,.070f):PaintPotSize;
@@ -730,7 +730,7 @@ namespace Freezer.Foundation
         }
         WorldData CaptureWorkshop()
         {
-            var w=new WorldData{Shutter=new ShutterData{Travel=shutterTravel},ShutterClosed=shutterPanel.activeSelf,Concrete=CaptureConcrete(),Mixer=CaptureMixerPose(),TutorialStepPlusOne=tutorial+1,TutorialPaused=tutorialPaused,SignedOrders=signedOrders,OrderAccepted=orderAccepted,Joints=new(joints),SurveyLines=new(surveyLines),Excavations=new(digs),EarthworkVersion=1,SoilLegacyCuts=legacyEarthworkCuts,SoilDeposits=new(soilDeposits),ShovelLoad=shovelLoad};
+            var w=new WorldData{Shutter=new ShutterData{Travel=shutterTravel},ShutterClosed=shutterPanel.activeSelf,TutorialStepPlusOne=tutorial+1,TutorialPaused=tutorialPaused,SignedOrders=signedOrders,OrderAccepted=orderAccepted,Joints=new(joints),SurveyLines=new(surveyLines),Excavations=new(digs),EarthworkVersion=1,SoilLegacyCuts=legacyEarthworkCuts,SoilDeposits=new(soilDeposits),ShovelLoad=shovelLoad};
             w.PlacedTools=tools.Where(t=>t && t.PaletteManaged && t.gameObject.activeSelf).Select(t=>new ToolPlacementData{Kind=t.Tool,Position=t.transform.position,Rotation=t.transform.rotation}).ToList();
             w.Nails=placedNails.Values.Select(n=>new NailData{NailId=n.Nail.Id,BoardId=n.Board.Id,LocalPoint=n.LocalPoint,LocalNormal=n.LocalNormal,Strikes=n.Strikes,DriveProgress=n.DriveProgress}).ToList();
             w.Pieces=pieces.Select(x=>new PieceData
@@ -738,6 +738,23 @@ namespace Freezer.Foundation
                 Id=x.Id,WasCut=x.WasCut,SupplyUnits=x.SupplyUnits,DrywallScored=x.DrywallScored,DrywallScoreX=x.DrywallScoreX,Stock=x.Stock,Position=x.transform.position,Size=x.Extents,Rotation=x.transform.rotation,Marks=new(x.Marks),FastenerTargets=new(x.FastenerTargets),PaintColour=x.PaintColour,Paint=x.Paint.Count==0?null:new(x.Paint),Incisions=x.Incisions.Count==0?null:new(x.Incisions)
             }).ToList();
             return w;
+        }
+        // Keep the serialized enum values stable. Old worlds keep their unrelated stock,
+        // fasteners, joints and terrain; remove retired gameplay only in the loaded copy.
+        static void RemoveRetiredWorkshopItems(WorldData world)
+        {
+            if(world==null)return;
+            var retired=new HashSet<string>(StringComparer.Ordinal);
+            world.Pieces?.RemoveAll(p=>{
+                if(p==null || (p.Stock!=StockKind.Concrete && p.Stock!=StockKind.CementBag && p.Stock!=StockKind.WaterCan))return false;
+                if(!string.IsNullOrEmpty(p.Id))retired.Add(p.Id);
+                return true;
+            });
+            world.Joints?.RemoveAll(j=>j!=null && (retired.Contains(j.A) || retired.Contains(j.B)));
+            world.PlacedTools?.RemoveAll(t=>t!=null && (t.Kind==ToolKind.ConcreteBucket || t.Kind==ToolKind.NailGun));
+            if(world.SignedOrders==4)world.SignedOrders=3;
+            if(world.SignedOrders>=3)world.OrderAccepted=false;
+            world.Concrete=null;world.Mixer=null;
         }
         static void ValidateWorkshop(WorldData w)
         {
@@ -813,9 +830,9 @@ namespace Freezer.Foundation
                 placedNails.Add(nail.Id,entry);UpdatePlacedNailPose(entry);
             }
             ReplayEarthwork(w);
-            RestoreConcrete(w.Concrete);SetSurveyLines(w.SurveyLines);
+            SetSurveyLines(w.SurveyLines);
             SetShutterTravel(w.Shutter!=null?w.Shutter.Travel:(w.ShutterClosed?1f:0f));
-            if(w.Mixer!=null)SetMixerPose(w.Mixer.Ground,w.Mixer.Heading);
+
             tutorial=w.TutorialStepPlusOne-1;tutorialPaused=w.TutorialPaused;
             signedOrders=w.SignedOrders;orderAccepted=w.OrderAccepted && signedOrders<Orders.Length;
             crewRevision++;
@@ -848,6 +865,7 @@ namespace Freezer.Foundation
             {
                 if(new FileInfo(path).Length>8_000_000) throw new InvalidDataException("Save exceeds size cap.");
                 var w=JsonUtility.FromJson<WorldData>(File.ReadAllText(path));
+                RemoveRetiredWorkshopItems(w);
                 ValidateWorkshop(w);
                 RestoreWorkshop(w);
                 SelectSlot(slot);restoredBackup=backup;unreadableSlot=false;
