@@ -29,7 +29,36 @@ namespace Freezer.Foundation
             ReceiveSawCommand(Grab());Require(!peerSaw && CrewRejected>rejected,"Out-of-reach saw grant accepted");
             peerRackRight=saw.transform.position;peerRackPoseTime=CrewTime;ReceiveSawCommand(Grab());Require(peerSaw==saw,"Editor saw lease rejected");
             ReceiveSawCommand(Grab());Require(peerSaw==saw && pendingSawGrant==request,"Duplicate lease was not idempotent");
-            var edge=FittedSawGeometry(saw,blade).EdgeMid;var center=saw.transform.TransformPoint(edge);
+            var geometry=FittedSawGeometry(saw,blade);
+            var sawOrientation=HardwareToolOrientation(saw);
+            Require((sawOrientation*(geometry.EdgeMid-geometry.Handle)).z>.10f &&
+                Vector3.Dot(sawOrientation*Vector3.up,Vector3.up)>.99f,"Held saw blade must face forward with teeth down");
+            const float sawReach=.04f;
+            var syntheticHammer=new GameObject("Hammer pose fixture").AddComponent<SiteObject>();
+            syntheticHammer.IsTool=true;syntheticHammer.Tool=ToolKind.Hammer;
+            void AttachMarker(string name,Vector3 local){
+                var point=new GameObject(name).transform;
+                point.SetParent(syntheticHammer.transform,false);point.localPosition=local;
+            }
+            AttachMarker("FoundationHammerFace",new Vector3(.075f,.18f,0));
+            AttachMarker("FoundationHammerClaw",new Vector3(-.075f,.155f,0));
+            AttachMarker("FoundationHammerGrip",new Vector3(0,-.048f,0));
+            var hammerOrientation=HardwareToolOrientation(syntheticHammer);
+            Require(Vector3.Dot(hammerOrientation*Vector3.right,Vector3.down)>.99f &&
+                Vector3.Dot(hammerOrientation*Vector3.up,Vector3.forward)>.99f,
+                "Hammer handle/face are reversed in the hand");
+            bool previousXR=hardwareXR;
+            hardwareXR=true;
+            var gripProbe=new GameObject("Synthetic right hand").transform;
+            gripProbe.SetPositionAndRotation(new Vector3(-6,2,-5),Quaternion.Euler(12,44,-17));
+            var sawPosition=saw.transform.position;var sawRotation=saw.transform.rotation;
+            UpdateGrip(saw,gripProbe,sawReach);
+            Require(Vector3.Distance(saw.transform.TransformPoint(saw.GripLocal),
+                gripProbe.position+gripProbe.forward*sawReach-gripProbe.up*.03f)<.001f,
+                "Saw did not stay by the actual grip when rotating the controller");
+            saw.transform.SetPositionAndRotation(sawPosition,sawRotation);
+            hardwareXR=previousXR;Destroy(gripProbe.gameObject);Destroy(syntheticHammer.gameObject);
+            var edge=geometry.EdgeMid;var center=saw.transform.TransformPoint(edge);
             var board=Spawn(StockKind.Timber,new Vector3(1,.10f,.20f),center,Quaternion.identity);
             Physics.SyncTransforms();int seq=0;
             void Pose(Vector3 position,Quaternion rotation){

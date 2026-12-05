@@ -507,6 +507,32 @@ namespace Freezer.Foundation
             var oldCutHit=AimCrewSurface(peerHead,oldCutPoint-peerHead);
             Require(oldCutHit.HasValue && oldCutHit.Value.collider.GetComponentInParent<SiteObject>()==board,"Remote-cut denial fixture obstructed");
             Require(!CrewTools.Contains("Cut") && !ApplyCrewEdit(new Packet{tool="Cut",point=oldCutPoint}) && pieces.Count==1,"Remote click-to-cut bypass survived");
+            bool originalXR=hardwareXR;hardwareXR=true;
+            try{
+                void CheckEndGrab(Transform hand,ref SiteObject slot,float sign){
+                    Vector3 localPoint=new Vector3(sign*.44f,.05f,0);
+                    hand.SetPositionAndRotation(board.transform.TransformPoint(localPoint+Vector3.up*.025f),Quaternion.Euler(12,24,0));
+                    var first=board.transform.position;var firstRotation=board.transform.rotation;
+                    Physics.SyncTransforms();
+                    TryNearGrab(hand,null,ref slot);
+                    Require(slot==board && slot.HasFreeGrabPoint && (slot.FreeGrabLocal-localPoint).sqrMagnitude<.000004f,
+                        "Physical grasp did not keep the selected plank end");
+                    UpdateGrip(slot,hand,.048f);
+                    Require((board.transform.position-first).sqrMagnitude<.000001f && Quaternion.Angle(board.transform.rotation,firstRotation)<.05f,
+                        "Board jumped to a generic grip on the first frame");
+                    var pivot=hand.InverseTransformPoint(board.transform.TransformPoint(localPoint));
+                    hand.SetPositionAndRotation(hand.position+new Vector3(.17f,.19f,.08f),hand.rotation*Quaternion.Euler(27,-14,31));
+                    UpdateGrip(slot,hand,.048f);
+                    Require((board.transform.TransformPoint(localPoint)-hand.TransformPoint(pivot)).sqrMagnitude<.000001f,
+                        "Plank slid away from the held end while turning");
+                    Release(ref slot);
+                    Require(!board.HasFreeGrabPoint,"Released plank kept stale grip point");
+                    board.transform.SetPositionAndRotation(first,firstRotation);
+                    Physics.SyncTransforms();
+                }
+                CheckEndGrab(rightAnchor,ref held,1);
+                CheckEndGrab(leftAnchor,ref leftHeld,-1);
+            }finally{hardwareXR=originalXR;}
             var saw=tools.Single(t=>t.Tool==ToolKind.HandSaw);Take(saw,ref held);saw.transform.rotation=Quaternion.Euler(0,90,0);
             var sawBlade=saw.GetComponent<BoxCollider>();
             void PositionSaw(float z){saw.transform.position=board.transform.TransformPoint(Vector3.up*(board.Extents.y*.5f))-saw.transform.rotation*FittedSawGeometry(saw,sawBlade).EdgeMid+Vector3.forward*z;}

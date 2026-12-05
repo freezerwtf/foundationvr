@@ -518,7 +518,7 @@ namespace Freezer.Foundation
         {
             if(!target.HasValue)return;
             var o=target.Value.collider.GetComponentInParent<SiteObject>();
-            if(CanGrab(o))Take(o,ref slot);
+            if(CanGrab(o))Take(o,ref slot,target.Value.point);
         }
         void Take(SiteObject o,ref SiteObject slot,Vector3? freeGripPoint=null)
         {
@@ -553,7 +553,7 @@ namespace Freezer.Foundation
         sealed class SheetGrip
         {
             public SiteObject Item;
-            public Vector3 LocalContact;
+            public Vector3 LocalContact,HandLocalContact;
             public Quaternion RelativeRotation;
         }
         readonly SheetGrip rightSheetGrip=new(),leftSheetGrip=new();
@@ -565,7 +565,7 @@ namespace Freezer.Foundation
             var rotation=aim.rotation;
             if(TryRollWheelbarrow(o,aim,position))return;
             if(TryUpdateWorkshopHingeGrip(o,position))return;
-            if(hardwareXR && TryUpdateContactCarry(o,aim,position))return;
+            if((hardwareXR || (!o.IsTool && IsTimberStock(o.Stock))) && TryUpdateContactCarry(o,aim,position))return;
             if(hardwareXR && !o.IsTool && (o.Stock==StockKind.SheetSteel || o.Stock==StockKind.Plywood || o.Stock==StockKind.OSB)){
                 if(sheetGrip.Item!=o){
                     sheetGrip.Item=o;

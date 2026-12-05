@@ -41,13 +41,24 @@ namespace Freezer.Foundation
   bool TryUpdateContactCarry(SiteObject item,Transform aim,Vector3 gripPosition)
   {
    if(!item.HasFreeGrabPoint || !UsesContactCarry(item))return false;
+   bool timber=!item.IsTool && IsTimberStock(item.Stock);
    var grip=aim==leftAnchor?leftSheetGrip:rightSheetGrip;
    if(grip.Item!=item){
     grip.Item=item;
     grip.LocalContact=item.FreeGrabLocal;
+    if(timber)grip.HandLocalContact=aim.InverseTransformPoint(item.transform.TransformPoint(grip.LocalContact));
     grip.RelativeRotation=Quaternion.Inverse(aim.rotation)*item.transform.rotation;
    }
    var desiredRotation=aim.rotation*grip.RelativeRotation;
+   if(timber){
+    // The board is latched at the contact point, not re-centred to a generic palm pose.
+    // Preserving the initial hand-space gap also avoids a visible first-frame jump.
+    var timberPosition=aim.TransformPoint(grip.HandLocalContact)-desiredRotation*grip.LocalContact;
+    AssistWoodToBracketGrip(item,ref timberPosition,ref desiredRotation);
+    item.transform.SetPositionAndRotation(timberPosition,desiredRotation);
+    UpdateAssemblyCarry(item);
+    return true;
+   }
    var desiredPosition=gripPosition-desiredRotation*grip.LocalContact;
    float dt=Mathf.Min(.04f,Time.unscaledDeltaTime);
    // Small mass-dependent inertia with no accumulated spring energy or throw on release.
@@ -55,7 +66,7 @@ namespace Freezer.Foundation
    float blend=1f-Mathf.Exp(-rate*dt);
    var position=Vector3.Lerp(item.transform.position,desiredPosition,blend);
    var rotation=Quaternion.Slerp(item.transform.rotation,desiredRotation,blend);
-   if(!item.IsTool && IsTimberStock(item.Stock))AssistWoodToBracketGrip(item,ref position,ref rotation);
+
    item.transform.SetPositionAndRotation(position,rotation);
    UpdateAssemblyCarry(item);
    return true;

@@ -116,17 +116,40 @@ namespace Freezer.Foundation
             return toolModeConsumesRecall;
         }
 
-        // Align physical tool heads from the imported marker rather than assuming all assets point +X.
+        static Quaternion AlignToolFrame(Vector3 localForward,Vector3 localUp)
+        {
+            if(localForward.sqrMagnitude<.5f || localUp.sqrMagnitude<.5f ||
+                Vector3.Cross(localForward,localUp).sqrMagnitude<.25f)return Quaternion.identity;
+            return Quaternion.Inverse(Quaternion.LookRotation(localForward,localUp));
+        }
+
         Quaternion HardwareToolOrientation(SiteObject tool)
         {
             if(tool.Tool==ToolKind.HandSaw){
                 var box=tool.GetComponent<BoxCollider>();
-                return box && tool.HasGripLocal && tool.GripLocal.x>box.center.x
-                    ?Quaternion.Euler(0,90,0):Quaternion.Euler(0,-90,0);
+                var geometry=box?FittedSawGeometry(tool,box):default;
+                // Use the actual blade side, not the hand or headset yaw, as forward.
+                // The visible teeth remain on the bottom and the grip remains at the handle.
+                float direction=box && geometry.EdgeMid.x<geometry.Handle.x?-1f:1f;
+                return AlignToolFrame(Vector3.right*direction,Vector3.up);
             }
             if(tool.Tool==ToolKind.Hammer){
-                // The flat face is +X on the aligned model; point it down, with the head forward of the handle.
-                return Quaternion.Euler(0,-90,0);
+                var face=FindToolMarker(tool,"FoundationHammerFace");
+                var claw=FindToolMarker(tool,"FoundationHammerClaw");
+                var grip=FindToolMarker(tool,"FoundationHammerGrip");
+                Vector3 head=Vector3.up,strike=Vector3.right;
+                if(face && claw && grip){
+                    var span=face.localPosition-claw.localPosition;
+                    // Keep the striking axis perpendicular to the shaft. The curved claw is lower.
+                    span.y=0;
+                    if(span.sqrMagnitude>.0001f)strike=span.normalized;
+                    var shaft=(face.localPosition+claw.localPosition)*.5f-grip.localPosition;
+                    shaft=Vector3.ProjectOnPlane(shaft,strike);
+                    if(shaft.sqrMagnitude>.0001f)head=shaft.normalized;
+                }
+                // Fingers hold the shaft pointed forward, not the head.
+                // A downward swing meets the nail with the flat face, not the claw.
+                return AlignToolFrame(head,-strike);
             }
             if(tool.Tool==ToolKind.UtilityKnife)return Quaternion.Euler(0,-90,0);
             return Quaternion.identity;
