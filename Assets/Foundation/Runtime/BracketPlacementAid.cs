@@ -18,7 +18,7 @@ namespace Freezer.Foundation
         void AssistSingleBracketFlange(SiteObject bracket,ref Vector3 position,ref Quaternion rotation)
         {
             if(HasBracketJoint(bracket))return;
-            float best=.040f*.040f;Vector3 chosen=position;Quaternion facing=rotation;
+            float best=.049f*.049f;Vector3 chosen=position;Quaternion facing=rotation;
             for(int hole=0;hole<4;hole++){
                 var localNormal=BracketHoleNormal(hole);
                 var outer=BracketHoleCenters[hole]-localNormal*BracketGauge;
@@ -36,7 +36,7 @@ namespace Freezer.Foundation
         void AssistWoodToBracketGrip(SiteObject item,ref Vector3 position,ref Quaternion rotation)
         {
             if(CrewGuest || !item || item.IsTool || !IsTimberStock(item.Stock) || HasBracketJoint(item))return;
-            if(FindAdjacentBracketForWood(item,position,rotation,.034f,out _,out var corrected,out var aligned)){
+            if(FindAdjacentBracketForWood(item,position,rotation,.041f,out _,out var corrected,out var aligned)){
                 position=corrected;rotation=aligned;
             }
         }
@@ -61,7 +61,7 @@ namespace Freezer.Foundation
                     var local=rotationInverse*(flange-position);
                     var expected=rotationInverse*dir;
                     for(int i=0;i<3;i++){
-                        float axisAlign=Mathf.Abs(expected[i]);if(axisAlign<.94f)continue;
+                        float axisAlign=Mathf.Abs(expected[i]);if(axisAlign<.91f)continue;
                         var normal=Vector3.zero;normal[i]=Mathf.Sign(expected[i]);
                         var delta=Quaternion.FromToRotation(rotation*normal,dir)*rotation;
                         var relative=Quaternion.Inverse(delta)*(flange-position);
@@ -87,7 +87,7 @@ namespace Freezer.Foundation
                     parent=FindAngleBracketBacking(item.transform.TransformPoint(BracketHoleCenters[hole]),axis,item);
                 }
             }else if(IsTimberStock(item.Stock)){
-                if(FindAdjacentBracketForWood(item,item.transform.position,item.transform.rotation,.006f,
+                if(FindAdjacentBracketForWood(item,item.transform.position,item.transform.rotation,.012f,
                     out parent,out var corrected,out var aligned))
                     item.transform.SetPositionAndRotation(corrected,aligned);
             }

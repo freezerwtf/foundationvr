@@ -7,6 +7,7 @@ namespace Freezer.Foundation
     [Serializable] public struct SurveyCutData
     {
         public int Index, SampleMask;
+        public bool DeepScoop;
     }
 
     public sealed partial class FoundationWorld
@@ -62,7 +63,7 @@ namespace Freezer.Foundation
 
         void ResetEarthwork()
         {
-            soilDeposits.Clear();surveyCuts.Clear();legacyEarthworkCuts=0;smallSoilScoopsFrom=-1;SetShovelLoad(0,0);
+            soilDeposits.Clear();surveyCuts.Clear();legacyEarthworkCuts=0;smallSoilScoopsFrom=-1;SetShovelLoad(0,0);ResetBulkBucketMotion();
             foreach(var tool in tools)if(tool)tool.BuriedByEarthwork=false;
             earthworkSettleAt=-1;
         }
@@ -264,7 +265,7 @@ namespace Freezer.Foundation
             Feedback(.16f);return true;
         }
 
-        bool ExcavateAmount(Vector3 hit,bool record,bool replay,out float amount,bool legacy=false,int savedMask=FullSoilBrush,bool smallReplay=false)
+        bool ExcavateAmount(Vector3 hit,bool record,bool replay,out float amount,bool legacy=false,int savedMask=FullSoilBrush,bool smallReplay=false,bool deepReplay=false)
         {
             amount=0;
                         if(!SoilCoordinates(hit,out var x,out var z) || digs.Count>=MaxEarthworkRecords ||
@@ -277,7 +278,7 @@ namespace Freezer.Foundation
                 if(zones.Count>0 && !marked.HasValue){Tell("Dig inside the four stakes, or pack one away.");return false;}
             }
             int actualMask=0;
-            bool small=!replay || smallReplay;
+            bool small=!replay || smallReplay,deep=!replay || deepReplay;
             int max=soil.heightmapResolution-1, x0=Math.Max(0,x-2), z0=Math.Max(0,z-2);
             int width=Math.Min(max,x+2)-x0+1, depth=Math.Min(max,z+2)-z0+1;
             if(legacy && (width!=5 || depth!=5))return false;
@@ -290,12 +291,12 @@ namespace Freezer.Foundation
                 int bit=1<<((dz+2)*5+dx+2);
                 if((savedMask&bit)==0 || (marked.HasValue &&
                     !marked.Value.Contains(sample)))continue;
-                float weight=Mathf.Clamp01(1-Mathf.Sqrt(dx*dx+dz*dz)/(small?1.65f:2.25f));
+                float weight=Mathf.Clamp01(1-Mathf.Sqrt(dx*dx+dz*dz)/(deep?1.93f:small?1.65f:2.25f));
                 if(weight<=0)continue;
                 actualMask|=bit;
                 // Preserve the floor used by pre-heightfield saves when replaying them;
                 // all live cuts use the physical terrain base, not an artificial floor.
-                float lowered=CutHeight(h[i,j],weight,small,legacy,scale);
+                float lowered=CutHeight(h[i,j],weight,small,legacy,scale,deep);
 
                 amount+=(h[i,j]-lowered)/scale;h[i,j]=lowered;
             }
@@ -308,8 +309,8 @@ namespace Freezer.Foundation
                 if(!replay)OnLocalGroundChanged(hit,false);
             }
             if(record){
-                if(replay?savedMask!=FullSoilBrush:actualMask!=0)
-                    surveyCuts.Add(new SurveyCutData{Index=digs.Count,SampleMask=replay?savedMask:actualMask});
+                if(replay?(savedMask!=FullSoilBrush || deep):actualMask!=0)
+                    surveyCuts.Add(new SurveyCutData{Index=digs.Count,SampleMask=replay?savedMask:actualMask,DeepScoop=deep});
                 if(small && smallSoilScoopsFrom<0)smallSoilScoopsFrom=digs.Count;
                 digs.Add(hit);
                 if(!replay){crewRevision++;if(concreteGuideStep==1)concreteGuideStep=2;}
@@ -317,10 +318,10 @@ namespace Freezer.Foundation
             return true;
         }
 
-        static float CutHeight(float before,float weight,bool small,bool historical,float scale)
+        static float CutHeight(float before,float weight,bool small,bool historical,float scale,bool deep=false)
         {
             float minimum=historical?.5f-(.5f-.08f)*scale:0;
-            return Mathf.Max(minimum,before-(small?.014f:.045f)*weight*scale);
+            return Mathf.Max(minimum,before-(deep?.027f:small?.014f:.045f)*weight*scale);
         }
         static float PiledHeight(float before,float amount,float scale)=>Mathf.Min(1,before+amount*scale);
 
@@ -489,7 +490,7 @@ namespace Freezer.Foundation
                 foreach(var item in w.SurveyCuts){
                     if(item.Index>=digs.Count)break;
                     if(incoming>=surveyCuts.Count || surveyCuts[incoming].Index!=item.Index ||
-                       surveyCuts[incoming].SampleMask!=item.SampleMask)return false;
+                       surveyCuts[incoming].SampleMask!=item.SampleMask || surveyCuts[incoming].DeepScoop!=item.DeepScoop)return false;
                     incoming++;
                 }
             }
@@ -512,11 +513,11 @@ namespace Freezer.Foundation
                         soilDeposits.Add(d);
                     }
                     if(nextCut>=w.Excavations.Count)break;
-                    int mask=FullSoilBrush;
+                    int mask=FullSoilBrush;bool deep=false;
                     if(w.SurveyCuts!=null && nextSurvey<w.SurveyCuts.Count && w.SurveyCuts[nextSurvey].Index==nextCut)
-                        mask=w.SurveyCuts[nextSurvey++].SampleMask;
+                        {var brush=w.SurveyCuts[nextSurvey++];mask=brush.SampleMask;deep=brush.DeepScoop;}
                     ExcavateAmount(w.Excavations[nextCut],true,true,out _,nextCut<legacyEarthworkCuts,mask,
-                        w.SmallSoilScoopsFromPlusOne>0 && nextCut>=w.SmallSoilScoopsFromPlusOne-1);
+                        w.SmallSoilScoopsFromPlusOne>0 && nextCut>=w.SmallSoilScoopsFromPlusOne-1,deep);
                     nextCut++;
                 }
             }finally{

@@ -229,15 +229,16 @@ namespace Freezer.Foundation
             }
             plasterBoard=null;
         }
-        void TransferCutPaint(SiteObject old,SiteObject left,SiteObject right,float cut,float leftX,float rightX)
+        void TransferCutPaint(SiteObject old,SiteObject left,SiteObject right,float cut,float leftX,float rightX,int axis=0)
         {
             if(old.Paint.Count==0)return;
             foreach(var tile in old.Paint){
-                float x=Mathf.Min((tile.X+.5f)*PaintCell,old.Extents.x-.001f)-old.Extents.x*.5f;
+                float x=Mathf.Min(((axis==2?tile.Z:tile.X)+.5f)*PaintCell,old.Extents[axis]-.001f)-old.Extents[axis]*.5f;
                 var piece=x<cut?left:right;
-                int index=PaintIndex(x-(x<cut?leftX:rightX),piece.Extents.x);
-                if(piece.Paint.Any(t=>t.X==index && t.Z==tile.Z && t.Face==tile.Face))continue;
-                piece.Paint.Add(new PaintTile{X=index,Z=tile.Z,Face=tile.Face,Colour=tile.Colour});
+                int index=PaintIndex(x-(x<cut?leftX:rightX),piece.Extents[axis]);
+                int px=axis==2?tile.X:index,pz=axis==2?index:tile.Z;
+                if(piece.Paint.Any(t=>t.X==px && t.Z==pz && t.Face==tile.Face))continue;
+                piece.Paint.Add(new PaintTile{X=px,Z=pz,Face=tile.Face,Colour=tile.Colour});
             }
             RebuildPaint(left);RebuildPaint(right);
         }
@@ -269,6 +270,23 @@ namespace Freezer.Foundation
                 float x=t.X*PaintCell-size.x*.5f,z=t.Z*PaintCell-size.z*.5f;
                 float xmax=Mathf.Min(x+PaintCell,size.x*.5f),zmax=Mathf.Min(z+PaintCell,size.z*.5f);
                 float y=t.Face*(size.y*.5f+.00075f);
+                if(HasCutFootprint(item.CutFootprint)){
+                    List<Vector2> tile=new(){new(x,z),new(xmax,z),new(xmax,zmax),new(x,zmax)};
+                    var outline=item.CutFootprint;
+                    for(int j=0;j<outline.Length && tile.Count>=3;j++){
+                        var point=outline[j];var edge=(outline[(j+1)%outline.Length]-point).normalized;
+                        var outside=new Vector2(edge.y,-edge.x);
+                        tile=ClipFootprint(tile,outside,Vector2.Dot(outside,point));
+                    }
+                    if(tile.Count<3 || FootprintArea(tile)<1e-7f)continue;
+                    int offset=verts.Count;
+                    foreach(var point in tile){verts.Add(Xyz(point,y));normals.Add(Vector3.up*t.Face);}
+                    for(int j=1;j<tile.Count-1;j++){
+                        triangles[t.Colour].Add(offset);triangles[t.Colour].Add(offset+(t.Face>0?j+1:j));
+                        triangles[t.Colour].Add(offset+(t.Face>0?j:j+1));
+                    }
+                    continue;
+                }
                 int a=verts.Count;
                 verts.Add(new(x,y,z));verts.Add(new(x,y,zmax));verts.Add(new(xmax,y,zmax));verts.Add(new(xmax,y,z));
                 for(int j=0;j<4;j++)normals.Add(Vector3.up*t.Face);

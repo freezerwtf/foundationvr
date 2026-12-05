@@ -121,7 +121,7 @@ namespace Freezer.Foundation
                 var backPoint=sheet.transform.TransformPoint(new Vector3(localHit.x,-face*sheet.Extents.y*.5f,localHit.z));
                 var supportPoint=sheet.transform.InverseTransformPoint(collider.ClosestPoint(backPoint));
                 if(face*supportPoint.y>-.5f*sheet.Extents.y+.006f || Mathf.Abs(supportPoint.y+face*sheet.Extents.y*.5f)>.025f)continue;
-                Link(sheet,stud);Feedback(.32f);Tell("Plasterboard fastened to timber.");return;
+                Link(sheet,stud);Feedback(.32f);return;
             }
             Tell("Place the sheet against timber before fastening.");
         }

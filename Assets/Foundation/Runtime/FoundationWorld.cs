@@ -245,16 +245,16 @@ namespace Freezer.Foundation
             bool opticalLeftSelect=leftIsOptical&&lg&&!leftNearRack&&(menuOpen||leftAction!=null||leftInspects);
             // A second free-hand pinch activates the right-hand tool without forcing an awkward
             // simultaneous thumb/index/middle pinch on a single hand.
-            bool opticalUse=rightIsOptical&&held&&held.IsTool&&(rightMiddle||(leftIsOptical&&lg&&leftAction==null&&!leftInspects&&leftHeld==null));
+            bool opticalUse=rightIsOptical&&held&&held.IsTool&&(rightMiddle||(leftIsOptical&&lg&&leftAction==null&&!leftInspects&&leftHeld==null&&!pairedCarry));
             if(!teleportConsumed && !blueprintInput && !vehicleInput && !WorkshopVehicleOccupied)
             {
                 bool rightRoll=ladderGrabHand==rightAnchor || (!menuOpen && !held && g && !rightGrip && (TrySurveyGrip(false,rightAnchor) || TryShutterGrip(false,rightAnchor,rightHit)));
                 bool leftRoll=ladderGrabHand==leftAnchor || (!menuOpen && !leftHeld && lg && !leftGrip && (TrySurveyGrip(true,leftAnchor) || TryShutterGrip(true,leftAnchor,leftHit)));
-                if(!rightRoll){
+                if(!rightRoll && !(g && !rightGrip && !menuOpen && TryBeginTwoHandCarry(false,rightAnchor))){
                     if(opticalRightSelect&&!rightGrip && (!rightOnPalette || (rightAction && rightAction.transform.IsChildOf(workMenu))))Use(rightHit);
                     else if(!menuOpen&&g&&!rightGrip && !TryGrabExpandedBelt(rightAnchor,ref held) && !TryRackGrab(rightAnchor,rightHit,ref held) && !TryGuestSawGrab(rightAnchor,rightHit,false))TryNearGrab(rightAnchor,rightHit,ref held);
                 }
-                if(!leftRoll){
+                if(!leftRoll && !(lg && !leftGrip && !menuOpen && TryBeginTwoHandCarry(true,leftAnchor))){
                     if(opticalLeftSelect&&!leftGrip&&(!rightTracked || leftAction!=null || leftInspects) && (!SpawnPaletteOpen || (leftAction && leftAction.transform.IsChildOf(workMenu))))Use(leftHit);
                     else if(!menuOpen&&!opticalUse&&lg&&!leftGrip && !TryGrabExpandedBelt(leftAnchor,ref leftHeld) && !TryRackGrab(leftAnchor,leftHit,ref leftHeld) && !TryGuestSawGrab(leftAnchor,leftHit,true))TryNearGrab(leftAnchor,leftHit,ref leftHeld);
                 }
@@ -264,12 +264,13 @@ namespace Freezer.Foundation
                     else if(!rightOnPalette)CommitSpawnGhost(rightHit);
                 }
                 else if(!hardwareXR&&use&&held&&held.IsTool&&held.Tool==ToolKind.Pencil&&rightHit.HasValue)MarkAt(rightHit.Value);
-                if(!menuOpen && opticalUse&&!opticalActionWasPressed)Use(rightHit);
+                if(!menuOpen && opticalUse&&!opticalActionWasPressed && (!pairedCarry || rightMiddle))Use(rightHit);
             }
             UpdateSurveyGrip(menuOpen || teleportConsumed,g,lg);
 
             if(shutterGripRight && g && rightTracked)UpdateShutterGrip(rightAnchor);
             if(shutterGripLeft && lg && leftTracked)UpdateShutterGrip(leftAnchor);
+            UpdateTwoHandCarryInputs(g && rightTracked,lg && leftTracked);
             if(!g&&rightGrip){bool rack=held && held.Id==guestRackItem;var item=held;EndGuestRack(false);EndGuestSaw(false);EndShutterGrip(false);Release(ref held);if(rack && item)item.Body.isKinematic=true;else if(rightTracked)TryStoreExpandedBelt(item,rightAnchor);}
             if(!lg&&leftGrip){bool rack=leftHeld && leftHeld.Id==guestRackItem;var item=leftHeld;EndGuestRack(true);EndGuestSaw(true);EndShutterGrip(true);Release(ref leftHeld);if(rack && item)item.Body.isKinematic=true;else if(leftTracked)TryStoreExpandedBelt(item,leftAnchor);}
 
@@ -285,7 +286,7 @@ namespace Freezer.Foundation
             if(rightTracked)UpdateGrip(held,rightAnchor, hardwareXR || (CrewGuest && held && held.Id==guestRackItem) ? .048f : .60f);
             if(leftTracked)UpdateGrip(leftHeld,leftAnchor,.048f);
             UpdateGuestRack();UpdateGuestSaw();
-            if(!menuOpen && !teleportConsumed)UpdatePhysicalAggregate(held,leftHeld,Time.deltaTime);else UpdatePhysicalAggregate(null,null,0);
+            if(!menuOpen && !teleportConsumed)TickBulkBucket(rightTracked?held:null,leftTracked?leftHeld:null,Time.deltaTime);else ResetBulkBucketMotion();
             var paintRight=!menuOpen&&!teleportConsumed&&rightTracked?held:null;
             var paintLeft=!menuOpen&&!teleportConsumed&&leftTracked?leftHeld:null;
             UpdatePhysicalPaint(paintRight,paintLeft);UpdatePhysicalMasonry(paintRight,paintLeft,(use&&!trigger)||opticalUse,leftToolPress);UpdatePhysicalPlaster(paintRight,paintLeft);
@@ -502,7 +503,7 @@ namespace Freezer.Foundation
                 (!nearest.Value.collider.GetComponentInParent<SiteAction>() || !uiHits.ContainsKey(nearest.Value.collider.GetComponentInParent<SiteAction>())))return null;
             return nearest;
         }
-        bool CanGrab(SiteObject o) => !CrewGuest && o && CanLiftWorkshopMachine(o) && !(o.Stock==StockKind.Hinge && !o.IsTool && HasWorkshopHinge(o)) && o!=peerRackItem && o!=peerSaw && o!=held && o!=leftHeld && CanTakeFromSoil(o) && (o.IsTool||(o.Stock!=StockKind.Concrete && o.Stock!=StockKind.GravelPatch && o.Stock!=StockKind.SurveyStake))
+        bool CanGrab(SiteObject o) => !CrewGuest && o && CanLiftWorkshopMachine(o) && !(o.Stock==StockKind.Hinge && !o.IsTool && HasWorkshopHinge(o)) && o!=peerRackItem && o!=peerSaw && o!=held && o!=leftHeld && CanTakeFromSoil(o) && (o.IsTool||(o.Stock!=StockKind.Concrete && !IsLooseBulkPatch(o.Stock) && o.Stock!=StockKind.SurveyStake))
                         && (o.IsTool||(CanTakeFastener(o) && CanLiftJoinedStock(o)));
         bool CanLiftJoinedStock(SiteObject start)=>!IsAssemblyFollower(start) && (!joints.Any(j=>j.A==start.Id||j.B==start.Id)||TryCollectAssembly(start,out _));
         bool TryCollectAssembly(SiteObject start,out List<SiteObject> group)
@@ -571,9 +572,10 @@ namespace Freezer.Foundation
             if(!o){sheetGrip.Item=null;return;}
             var position=aim.position+aim.forward*distance-aim.up*.03f;
             var rotation=aim.rotation;
+            if(TryUpdateTwoHandCarry(o,aim))return;
             if(TryRollWheelbarrow(o,aim,position))return;
             if(TryUpdateWorkshopHingeGrip(o,position))return;
-            if((hardwareXR || (!o.IsTool && IsTimberStock(o.Stock))) && TryUpdateContactCarry(o,aim,position))return;
+            if((hardwareXR || (!o.IsTool && IsTimberStock(o.Stock))) && TryUpdateContactCarry(o,aim))return;
             if(hardwareXR && !o.IsTool && (o.Stock==StockKind.SheetSteel || o.Stock==StockKind.Plywood || o.Stock==StockKind.OSB)){
                 if(sheetGrip.Item!=o){
                     sheetGrip.Item=o;
@@ -636,6 +638,7 @@ namespace Freezer.Foundation
             var target=hit.collider.GetComponentInParent<SiteObject>();
             if(!IsMainMenuOpen() && (TryDeleteExpandedPlacement(target) || TryUseWheelbarrow(hit) || TryMeasureExpandedTape(hit) || TryUseWorkshopHinge(target,hit)))return;
             if(!hardwareXR && !held && target && target.Stock==StockKind.SurveyStake){UseDesktopSurveyStake(target);return;}
+            if(UseDesktopBulkBucket(held,hit))return;
             if(!held||!held.IsTool)return;
             if(!hardwareXR && held.Tool==ToolKind.Shovel&&(hit.collider is TerrainCollider || (target && !target.IsTool && target.Stock==StockKind.GravelPatch)))
             {

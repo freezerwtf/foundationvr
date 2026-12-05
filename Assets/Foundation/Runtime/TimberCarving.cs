@@ -60,34 +60,36 @@ namespace Freezer.Foundation
             RebuildIncisions(board);crewRevision++;Feedback(.045f);RecordWorkshopPractice("knife");
         }
 
-        static bool ClipIncision(ref TimberIncision i,float min,float max,float shift)
+        static bool ClipIncision(ref TimberIncision i,float min,float max,float shift,int axis=0)
         {
-            float start=i.Start.x,delta=i.End.x-start;
+            int coord=axis==2?1:0;
+            float start=i.Start[coord],delta=i.End[coord]-start;
+            var offset=Vector2.zero;offset[coord]=shift;
             if(Mathf.Abs(delta)<.000001f){
                 if(start<min || start>max)return false;
-                i.Start.x-=shift;i.End.x-=shift;return true;
+                i.Start-=offset;i.End-=offset;return true;
             }
             float a=(min-start)/delta,b=(max-start)/delta;
             float lo=Mathf.Max(0,Mathf.Min(a,b)),hi=Mathf.Min(1,Mathf.Max(a,b));
             if(hi-lo<.0001f)return false;
             var from=i.Start;var to=i.End;
-            i.Start=Vector2.LerpUnclamped(from,to,lo)-new Vector2(shift,0);
-            i.End=Vector2.LerpUnclamped(from,to,hi)-new Vector2(shift,0);
+            i.Start=Vector2.LerpUnclamped(from,to,lo)-offset;
+            i.End=Vector2.LerpUnclamped(from,to,hi)-offset;
             return true;
         }
 
-        void TransferCutIncisions(SiteObject old,SiteObject left,SiteObject right,float leftX,float rightX)
+        void TransferCutIncisions(SiteObject old,SiteObject left,SiteObject right,float leftX,float rightX,int axis=0)
         {
             if(old.Incisions.Count==0)return;
             // Splitting must not grow the total saved engraving data without limit.
             int remaining=MaxWorldIncisions-pieces.Sum(p=>p.Incisions.Count)+old.Incisions.Count;
             void Transfer(SiteObject piece,float centre)
             {
-                float half=piece.Extents.x*.5f-.0036f;
+                float half=piece.Extents[axis]*.5f-.0036f;
                 foreach(var mark in old.Incisions){
                     if(remaining<=0)break;
                     var clipped=mark;
-                    if(!ClipIncision(ref clipped,centre-half,centre+half,centre) || !ValidIncision(clipped,piece.Extents))continue;
+                    if(!ClipIncision(ref clipped,centre-half,centre+half,centre,axis) || !ValidIncision(clipped,piece.Extents))continue;
                     piece.Incisions.Add(clipped);remaining--;
                 }
                 RebuildIncisions(piece);

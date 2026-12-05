@@ -143,19 +143,7 @@ namespace Freezer.Foundation
             cover.AddComponent<MeshRenderer>().sharedMaterial=mixerStone?mixerStone:concrete;
             return cover.transform;
         }
-        void RefreshAggregateFill(SiteObject stock)
-        {
-            if(!stock || !stock.AggregateFill)return;
-            stock.AggregateFill.gameObject.SetActive(stock.SupplyUnits>0);
-            var collider=stock.GetComponent<BoxCollider>();
-            if(collider){
-                bool full=stock.SupplyUnits==2;
-                stock.AggregateFill.localPosition=collider.center+Vector3.up*collider.size.y*(full?.32f:-.02f);
-                stock.AggregateFill.localScale=new Vector3(collider.size.x*(full?.81f:.72f),.045f,collider.size.z*(full?.85f:.76f));
-            }
-            if(stock.Body)stock.Body.mass=2f+3f*stock.SupplyUnits;
-            stock.InspectionLabel=stock.SupplyUnits>0?"Gravel bucket | "+stock.SupplyUnits+" measures":"Empty gravel bucket";
-        }
+        void RefreshAggregateFill(SiteObject stock)=>UpdateBulkBucketVisual(stock);
         void UpdatePhysicalAggregate(SiteObject right,SiteObject left,float dt)
         {
             if(CrewGuest){tippingAggregate=null;aggregatePourTime=0;return;}
@@ -178,21 +166,8 @@ namespace Freezer.Foundation
         }
         bool TrySpreadGravel(Vector3 rim)
         {
-            if(pieces.Count>=400 || !FinitePoint(rim) || !InSite(rim) || !OutdoorDigCentre(rim))return false;
-            var terrain=AimCrewSurface(rim,Vector3.down*.52f);
-            if(!terrain.HasValue || terrain.Value.collider is not TerrainCollider || terrain.Value.normal.y<.90f)return false;
-            var surface=terrain.Value.point;
-            foreach(var dx in new[]{-GravelPatchSize.x*.5f,GravelPatchSize.x*.5f})
-            foreach(var dz in new[]{-GravelPatchSize.z*.5f,GravelPatchSize.z*.5f}){
-                var corner=surface+new Vector3(dx,0,dz);
-                if(!OutdoorDigCentre(corner) || Mathf.Abs(SoilElevation(corner)-surface.y)>.032f)return false;
-            }
-            var placement=surface+Vector3.up*(GravelPatchSize.y*.5f-.010f);
-            var hits=Physics.OverlapBoxNonAlloc(placement,GravelPatchSize*.5f,materialDeliveryHits,Quaternion.identity,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-            if(hits==materialDeliveryHits.Length)return false;
-            for(int i=0;i<hits;i++)if(materialDeliveryHits[i] is not TerrainCollider)return false;
-            Spawn(StockKind.GravelPatch,GravelPatchSize,placement,Quaternion.identity);
-            gravelPourDestination=surface;
+            if(!TryBulkSurface(rim,null,4f,out var hit) || !TryPlaceBulkPatch(GravelCargo,hit,0))return false;
+            gravelPourDestination=hit.point;
             return true;
         }
         static Vector3 BucketAperture(SiteObject bucket)

@@ -421,15 +421,15 @@ namespace Freezer.Foundation
             var present=new HashSet<string>();
             foreach(var p in w.Pieces){
                 present.Add(p.Id);
-                if(replica.TryGetValue(p.Id,out var old) && (old.Stock!=p.Stock || old.Extents!=p.Size || old.Marks.Count>p.Marks.Count || !old.Marks.SequenceEqual(p.Marks.Take(old.Marks.Count)))){
+                if(replica.TryGetValue(p.Id,out var old) && (old.Stock!=p.Stock || old.Extents!=p.Size || !SameCutFootprint(old.CutFootprint,p.CutFootprint) || old.Marks.Count>p.Marks.Count || !old.Marks.SequenceEqual(p.Marks.Take(old.Marks.Count)))){
                     RemoveReplica(old);old=null;
                 }
                 if(!old){
-                    old=Spawn(p.Stock,p.Size,p.Position,p.Rotation,p.Id);
+                    old=Spawn(p.Stock,p.Size,p.Position,p.Rotation,p.Id);ApplyCutFootprint(old,p.CutFootprint);
                     replica[p.Id]=old;old.Body.isKinematic=true;
                 }
                 if(old!=held && old!=leftHeld)old.transform.SetPositionAndRotation(p.Position,p.Rotation);old.WasCut=p.WasCut;
-                old.SupplyUnits=p.SupplyUnits;old.MortarUnits=p.MortarUnits;RefreshMortarBucket(old);RefreshBrickMortar(old);RefreshAggregateFill(old);RestoreWheelbarrowCargo(old,p);RestoreWorkshopMachineCargo(old,p);old.PaintColour=p.PaintColour;RefreshPaintPot(old);RestorePaint(old,p.Paint);RestoreIncisions(old,p.Incisions);
+                old.SupplyUnits=p.SupplyUnits;old.BucketSoil=p.BucketSoil;old.MortarUnits=p.MortarUnits;RefreshMortarBucket(old);RefreshBrickMortar(old);RefreshAggregateFill(old);RestoreWheelbarrowCargo(old,p);RestoreWorkshopMachineCargo(old,p);old.PaintColour=p.PaintColour;RefreshPaintPot(old);RestorePaint(old,p.Paint);RestoreIncisions(old,p.Incisions);
                 if(p.DrywallScored && !old.DrywallScored)SetDrywallScore(old,p.DrywallScoreX);
                 for(int i=old.Marks.Count;i<p.Marks.Count;i++)AddMark(old,p.Marks[i]);
             }

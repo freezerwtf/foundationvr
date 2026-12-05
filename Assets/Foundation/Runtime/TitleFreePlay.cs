@@ -91,7 +91,7 @@ namespace Freezer.Foundation
         int spawnCategory;
         const int PlusWorkshopCategory=7, VehicleCategory=8;
         static readonly string[] SpawnGroups={"Wood","Metal","Bricks & blocks","Drywall","Tools","Props","Other","Plus stock","Vehicles"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16,26},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,9,21,WheelbarrowMaterialId},new[]{5,7,11},new[]{32,33,34},new[]{24,25}};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16,26},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,EmptyBucketMaterialId,SandBucketMaterialId,WaterBucketMaterialId,DirtBucketMaterialId,9,21,ConeMaterialId,BarrierMaterialId,ScaffoldMaterialId},new[]{5,7,11},new[]{32,33,34},new[]{24,25}};
         void SelectSpawnCategory(int category)
         {
             if(category==PlusWorkshopCategory && !HasThisWorkshopMaterialAccess)return;

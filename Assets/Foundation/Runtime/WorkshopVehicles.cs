@@ -7,7 +7,9 @@ namespace Freezer.Foundation
     {
         public float Soil, ActionStarted=-100, VisualPhase;
         public bool Tipping, Digging;
-        public Transform MovingFrame, Bucket, Cargo;
+        public Transform Slew, MovingFrame, Dipper, Bucket, Cargo;
+        public AudioSource Engine;
+        public float AimYaw, AimPitch;
         public readonly List<Transform> Wheels=new(6);
     }
 
@@ -18,7 +20,9 @@ namespace Freezer.Foundation
         const float TruckSoilCapacity=MaxShovelLoad*6f;
         SiteObject workshopDriver;
         readonly RaycastHit[] vehicleSweep=new RaycastHit[24];
-        Material vehicleEnamel,vehicleGlass;
+        Material vehicleEnamel,vehicleGlass,vehicleSoil;
+        Mesh vehicleSoilMesh;
+        AudioClip diggerDiesel,tipperDiesel;
         bool WorkshopVehicleOccupied=>workshopDriver;
         static bool WorkshopMachine(StockKind kind)=>kind==StockKind.Excavator || kind==StockKind.DumpTruck;
         static string WorkshopMachineModel(StockKind kind)=>kind==StockKind.Excavator?"excavator_cc0":"dump_truck_cc0";
@@ -29,18 +33,26 @@ namespace Freezer.Foundation
             if(!PlaceImported(WorkshopMachineModel(stock),root,Vector3.zero,size,Quaternion.identity,out _,true))return false;
             vehicleEnamel??=Shaded("Construction amber enamel",new Color(.88f,.45f,.092f),.24f);
             vehicleGlass??=Shaded("Cab tinted glass",new Color(.086f,.19f,.23f),.74f);
-            var axis=new GameObject(excavator?"Excavator boom pivot":"Dumper rear tip hinge").transform;
-            axis.SetParent(root,false);axis.localPosition=excavator?new(.066f,.18f,-.48f):new(0,-.42f,-2.42f);
-            var curl=new GameObject("Excavator bucket hinge").transform;
-            curl.SetParent(axis,false);
-            curl.position=root.TransformPoint(new(.064f,-.69f,1.43f));
+            Transform Joint(string label,Transform parent,Vector3 pivot)
+            {
+                var joint=new GameObject(label).transform;
+                joint.SetParent(parent,false);joint.position=root.TransformPoint(pivot);
+                return joint;
+            }
+            var slew=excavator?Joint("Cab slewing ring",root,new(0,-.44f,-.65f)):root;
+            var axis=Joint(excavator?"Boom pivot":"Dumper tip hinge",slew,
+                excavator?new(-.068f,-.215f,-.58f):new(0,-.375f,-2.59f));
+            var dipper=excavator?Joint("Dipper knuckle",axis,new(-.068f,1.02f,.15f)):null;
+            var curl=excavator?Joint("Bucket wrist",dipper,new(-.068f,-.42f,1.15f)):null;
             var wheels=new List<Transform>(6);
             foreach(var renderer in root.GetComponentsInChildren<Renderer>(true)){
                 string name=renderer.name;
                 bool tyre=name.Contains("Wheel") || name.Contains("Tracks");
                 renderer.sharedMaterial=tyre?dark:name.Contains("Glass")?vehicleGlass:
                     name.Contains("Frame") || name.Contains("Axle") || name.Contains("Bumper") || name.Contains("Bucket")?steel:vehicleEnamel;
-                if(excavator && name.Contains("Vehicle_Arm"))renderer.transform.SetParent(axis,true);
+                if(excavator && name.Contains("Vehicle_Arm_Stick"))renderer.transform.SetParent(dipper,true);
+                else if(excavator && name.Contains("Vehicle_Arm"))renderer.transform.SetParent(axis,true);
+                else if(excavator && (name.Contains("Vehicle_Upper") || name.Contains("Vehicle_Cab") || name.Contains("Vehicle_Glass")))renderer.transform.SetParent(slew,true);
                 else if(excavator && name.Contains("Vehicle_Bucket"))renderer.transform.SetParent(curl,true);
                 else if(!excavator && name.Contains("Vehicle_Bed"))renderer.transform.SetParent(axis,true);
                 else if(!excavator && name.Contains("Vehicle_Wheel"))wheels.Add(renderer.transform);
@@ -60,16 +72,87 @@ namespace Freezer.Foundation
             }else{
                 ExpandedCollider(root,new(0,-.65f,0),new(size.x*.96f,.86f,size.z*.94f));
                 ExpandedCollider(root,new(0,.06f,1.94f),new(size.x*.94f,1.18f,1.13f));
-                ExpandedCollider(root,new(0,-.04f,-.61f),new(size.x*.97f,.68f,4.08f));
+                var bottom=axis.InverseTransformPoint(root.TransformPoint(new Vector3(0,-.36f,-.56f)));
+                ExpandedCollider(axis,bottom,new(size.x*.965f,.055f,4.10f));
+                ExpandedCollider(axis,bottom+new Vector3(-.784f,.32f,0),new(.052f,.63f,4.10f));
+                ExpandedCollider(axis,bottom+new Vector3(.784f,.32f,0),new(.052f,.63f,4.10f));
+                ExpandedCollider(axis,bottom+new Vector3(0,.31f,-2.04f),new(1.57f,.61f,.062f));
             }
             var state=root.gameObject.AddComponent<WorkshopVehicleState>();
-            state.MovingFrame=axis;state.Bucket=excavator?curl:null;state.Wheels.AddRange(wheels);
-            var cargo=GameObject.CreatePrimitive(PrimitiveType.Sphere);cargo.name="Machine soil load";cargo.transform.SetParent(excavator?curl:axis,false);
-            cargo.transform.position=root.TransformPoint(excavator?new(.064f,-.73f,1.45f):new(0,-.15f,-.60f));
-            var collider=cargo.GetComponent<Collider>();collider.enabled=false;Destroy(collider);
-            cargo.GetComponent<Renderer>().sharedMaterial=dirt;cargo.SetActive(false);state.Cargo=cargo.transform;
+            state.Slew=excavator?slew:null;state.MovingFrame=axis;state.Dipper=dipper;state.Bucket=curl;
+            state.Wheels.AddRange(wheels);
+            var cargo=new GameObject("Textured soil load");
+            cargo.transform.SetParent(excavator?curl:axis,false);
+            cargo.transform.position=root.TransformPoint(excavator?new(-.068f,-.81f,1.45f):new(0,-.31f,-.56f));
+            cargo.AddComponent<MeshFilter>().sharedMesh=WorkshopSoilLoadMesh();
+            if(!vehicleSoil){
+                vehicleSoil=Surface("brown_mud_dry",new(.37f,.27f,.20f),.08f,0,Vector2.one);
+                var scanned=Resources.Load<Texture2D>("WorkshopScans/ReferenceDrySoil");
+                if(scanned){vehicleSoil.mainTexture=scanned;vehicleSoil.color=Color.white;}
+            }
+            cargo.AddComponent<MeshRenderer>().sharedMaterial=vehicleSoil;
+            cargo.SetActive(false);state.Cargo=cargo.transform;
             return true;
         }
+        Mesh WorkshopSoilLoadMesh()
+        {
+            if(vehicleSoilMesh)return vehicleSoilMesh;
+            const int width=14,length=28;
+            var points=new List<Vector3>();var uv=new List<Vector2>();var faces=new List<int>();
+            int Id(int x,int z)=>z*(width+1)+x;
+            void Triangle(int i,int j,int k){faces.Add(i);faces.Add(j);faces.Add(k);}
+            for(int z=0;z<=length;z++)for(int x=0;x<=width;x++){
+                float u=x/(float)width,v=z/(float)length;
+                float edge=Mathf.Max(Mathf.Abs(u*2f-1),Mathf.Abs(v*2f-1));
+                float lumps=Mathf.PerlinNoise(u*9.6f+5,v*13.9f+7)*.20f+Mathf.PerlinNoise(u*29f+31,v*39f+12)*.10f;
+                points.Add(new(u-.5f,.24f+.48f*(1-Mathf.SmoothStep(0,1,edge))+lumps,v-.5f));uv.Add(new(u*1.8f,v*4.2f));
+                if(x<width && z<length){Triangle(Id(x,z),Id(x,z+1),Id(x+1,z));Triangle(Id(x+1,z),Id(x,z+1),Id(x+1,z+1));}
+            }
+            void Side(int from,int to){
+                var a=points[from];var b=points[to];int n=points.Count;
+                points.Add(a);points.Add(b);points.Add(new(a.x,0,a.z));points.Add(new(b.x,0,b.z));
+                uv.Add(new(a.x+a.z,a.y));uv.Add(new(b.x+b.z,b.y));uv.Add(new(a.x+a.z,0));uv.Add(new(b.x+b.z,0));
+                Triangle(n,n+1,n+2);Triangle(n+1,n+3,n+2);
+            }
+            for(int x=0;x<width;x++){Side(Id(x,0),Id(x+1,0));Side(Id(x+1,length),Id(x,length));}
+            for(int z=0;z<length;z++){Side(Id(0,z+1),Id(0,z));Side(Id(width,z),Id(width,z+1));}
+            vehicleSoilMesh=new Mesh{name="Textured, irregular soil cargo"};
+            vehicleSoilMesh.SetVertices(points);vehicleSoilMesh.SetUVs(0,uv);vehicleSoilMesh.SetTriangles(faces,0);
+            vehicleSoilMesh.RecalculateNormals();vehicleSoilMesh.RecalculateTangents();vehicleSoilMesh.RecalculateBounds();
+            return vehicleSoilMesh;
+        }
+        static AudioClip VehicleDieselLoop(bool digger)
+        {
+            const int rate=22050;
+            var samples=new float[rate*2];
+            int rhythm=digger?23:32;
+            for(int i=0;i<samples.Length;i++){
+                float t=2*Mathf.PI*i/rate;
+                var pulse=Mathf.Pow(.5f+.5f*Mathf.Sin(rhythm*t),4);
+                var casing=Mathf.Sin(t*(rhythm*2))*.25f+Mathf.Sin(t*(rhythm*4))*.13f+Mathf.Sin(t*(rhythm*7))*.045f;
+                var vibration=Mathf.Sin(t*(digger?109:151))*.09f+Mathf.Sin(t*(digger?206:229))*.04f;
+                samples[i]=casing+vibration*(.6f+.4f*Mathf.Sin(t*3f))+pulse*Mathf.Sin(t*(rhythm*3))*.17f;
+            }
+            var clip=AudioClip.Create(digger?"Excavator diesel":"Tipper diesel",samples.Length,1,rate,false);
+            clip.SetData(samples,0);return clip;
+        }
+        void UpdateVehicleAudio(SiteObject vehicle,WorkshopVehicleState state,float throttle,float hydraulic)
+        {
+            bool digger=vehicle.Stock==StockKind.Excavator;
+            if(!state.Engine){
+                state.Engine=vehicle.gameObject.AddComponent<AudioSource>();
+                state.Engine.playOnAwake=false;state.Engine.loop=true;state.Engine.spatialBlend=.83f;
+                state.Engine.rolloffMode=AudioRolloffMode.Logarithmic;
+                state.Engine.minDistance=1.25f;state.Engine.maxDistance=16f;state.Engine.dopplerLevel=0;
+                state.Engine.clip=digger?(diggerDiesel??=VehicleDieselLoop(true)):(tipperDiesel??=VehicleDieselLoop(false));
+                state.Engine.volume=.12f;
+            }
+            var rpm=Mathf.Clamp01(throttle*.74f+hydraulic*.46f);
+            state.Engine.pitch=Mathf.MoveTowards(state.Engine.pitch,.77f+rpm*.58f,Time.unscaledDeltaTime*1.9f);
+            state.Engine.volume=Mathf.MoveTowards(state.Engine.volume,.12f+rpm*.20f,Time.unscaledDeltaTime*.85f);
+            if(!state.Engine.isPlaying)state.Engine.Play();
+        }
+
         float WorkshopMachineSoilForSave(SiteObject item){var state=WorkshopMachineState(item);return state?state.Soil:0;}
         static bool ValidWorkshopMachineCargo(PieceData p)
         {
@@ -92,8 +175,9 @@ namespace Freezer.Foundation
             float capacity=machine.Stock==StockKind.Excavator?MaxSingleScoop:TruckSoilCapacity;
             float fill=Mathf.Clamp01(state.Soil/capacity);
             state.Cargo.gameObject.SetActive(state.Soil>SoilNoiseEpsilon);
+            float footprint=Mathf.Lerp(.34f,1f,Mathf.Sqrt(fill));
             state.Cargo.localScale=machine.Stock==StockKind.Excavator?
-                new Vector3(.30f,.083f*fill,.19f):new Vector3(1.45f,.59f*fill,3.74f);
+                new Vector3(.30f*footprint,.14f*fill,.21f*footprint):new Vector3(1.47f*footprint,.61f*fill,3.79f*footprint);
         }
         bool CanLiftWorkshopMachine(SiteObject item)=>!item || item.IsTool || !WorkshopMachine(item.Stock);
         bool MoveWorkshopMachine(SiteObject vehicle, Vector2 move, float step)
@@ -160,7 +244,7 @@ namespace Freezer.Foundation
             if(!workshopDriver)return false;
             var vehicle=workshopDriver;workshopDriver=null;
             var parked=WorkshopMachineState(vehicle);
-            if(parked){parked.MovingFrame.localRotation=Quaternion.identity;if(parked.Bucket)parked.Bucket.localRotation=Quaternion.identity;parked.VisualPhase=0;parked.ActionStarted=-100;}
+            if(parked){ResetVehicleHydraulics(parked);parked.ActionStarted=-100;if(parked.Engine)parked.Engine.Stop();}
             if(atTitle || !walker)return true;
             Vector3 local=new(vehicle.Extents.x*.5f+.58f,0,-.22f);
             for(int i=0;i<4;i++){
@@ -174,34 +258,50 @@ namespace Freezer.Foundation
             }
             TeleportTo(stand+Vector3.up*.08f);Tell("Vehicle parked. Returned to the workshop because the cab was blocked.");return true;
         }
+        static void ResetVehicleHydraulics(WorkshopVehicleState state)
+        {
+            state.MovingFrame.localRotation=Quaternion.identity;
+            if(state.Slew)state.Slew.localRotation=Quaternion.identity;
+            if(state.Dipper)state.Dipper.localRotation=Quaternion.identity;
+            if(state.Bucket)state.Bucket.localRotation=Quaternion.identity;
+            state.VisualPhase=0;
+        }
+
         bool StepWorkshopVehicle(Vector2 move,bool idle)
         {
             if(!workshopDriver)return false;
-            if(atTitle || CrewGuest || !workshopDriver.gameObject.activeInHierarchy){workshopDriver=null;return false;}
             var state=WorkshopMachineState(workshopDriver);
-            if(!state){workshopDriver=null;return false;}
-            var age=Time.unscaledTime-state.ActionStarted;
-            if(age>=.75f && state.VisualPhase!=0){
-                state.MovingFrame.localRotation=Quaternion.identity;
-                if(state.Bucket)state.Bucket.localRotation=Quaternion.identity;
-                state.VisualPhase=0;
-            }else if(age<.75f){
-                float phase=Mathf.Sin(Mathf.Clamp01(age/.75f)*Mathf.PI);state.VisualPhase=phase;
-                if(workshopDriver.Stock==StockKind.Excavator){
-                    state.MovingFrame.localRotation=Quaternion.Euler((state.Digging?30f:-19f)*phase,0,0);
-                    if(state.Bucket)state.Bucket.localRotation=Quaternion.Euler((state.Digging?-34f:55f)*phase,0,0);
-                }else state.MovingFrame.localRotation=Quaternion.Euler(-35f*phase,0,0);
+            if(atTitle || CrewGuest || !workshopDriver.gameObject.activeInHierarchy || !state){
+                if(state && state.Engine)state.Engine.Stop();
+                workshopDriver=null;return false;
             }
-            if(!idle && age>=.75f)MoveWorkshopMachine(workshopDriver,Vector2.ClampMagnitude(move,1f),Mathf.Min(Time.unscaledDeltaTime,.038f));
+            var age=Time.unscaledTime-state.ActionStarted;
+            const float travel=.88f;
+            if(age>=travel && state.VisualPhase!=0)ResetVehicleHydraulics(state);
+            else if(age<travel){
+                float u=Mathf.Clamp01(age/travel);
+                float phase=Mathf.Sin(u*Mathf.PI);
+                float curlPhase=Mathf.Sin(Mathf.Clamp01((u-.18f)/.82f)*Mathf.PI);
+                state.VisualPhase=phase;
+                if(workshopDriver.Stock==StockKind.Excavator){
+                    state.Slew.localRotation=Quaternion.Euler(0,state.AimYaw*phase,0);
+                    state.MovingFrame.localRotation=Quaternion.Euler((state.Digging?27f:-21f)*phase+state.AimPitch*phase,0,0);
+                    state.Dipper.localRotation=Quaternion.Euler((state.Digging?24f:-15f)*Mathf.Sin(Mathf.Clamp01((u-.05f)/.95f)*Mathf.PI),0,0);
+                    state.Bucket.localRotation=Quaternion.Euler((state.Digging?-51f:64f)*curlPhase,0,0);
+                }else state.MovingFrame.localRotation=Quaternion.Euler(-39f*phase,0,0);
+            }
+            bool moving=!idle && age>=travel && MoveWorkshopMachine(workshopDriver,Vector2.ClampMagnitude(move,1f),Mathf.Min(Time.unscaledDeltaTime,.038f));
+            UpdateVehicleAudio(workshopDriver,state,moving?Mathf.Clamp01(move.magnitude):0,state.VisualPhase);
             PositionWorkshopDriver();return true;
         }
+
         bool HandleWorkshopVehicleAim(RaycastHit? hit,bool pressed,bool blocked)
         {
             if(blocked || !pressed)return WorkshopVehicleOccupied;
             if(!workshopDriver){
                 if(CrewGuest || atTitle || held || leftHeld || !hit.HasValue)return false;
                 var vehicle=hit.Value.collider.GetComponentInParent<SiteObject>();
-                var state=WorkshopMachineState(vehicle);if(!state)return false;
+                var state=WorkshopMachineState(vehicle);if(!state)return HandleLadderExtension(hit.Value);
                 if((hit.Value.point-eyes.position).sqrMagnitude>3.2f*3.2f){Tell("Move closer to the vehicle to board.");return true;}
                 workshopDriver=vehicle;walkingVelocity=Vector3.zero;verticalVelocity=0;
                 PositionWorkshopDriver();Feedback(.14f);
@@ -212,7 +312,7 @@ namespace Freezer.Foundation
             }
             if(CrewGuest)return true;
             var driver=workshopDriver;var machine=WorkshopMachineState(driver);
-            if(!machine || Time.unscaledTime-machine.ActionStarted<.75f)return true;
+            if(!machine || Time.unscaledTime-machine.ActionStarted<.88f)return true;
             if(driver.Stock==StockKind.DumpTruck){
                 if(machine.Soil<=SoilNoiseEpsilon){Tell("Truck bed is empty. Load it from the excavator.");return true;}
                 var target=driver.transform.TransformPoint(new Vector3(0,0,-driver.Extents.z*.5f-.54f));
@@ -249,6 +349,8 @@ namespace Freezer.Foundation
                 machine.Soil=Mathf.Min(MaxSingleScoop,scooped);machine.Digging=true;
                 PlayWorkshopCue(WorkshopCue.SoilScoop,point);Tell("Bucket loaded. Aim at a truck bed or clear dirt, then pull trigger.");
             }
+            machine.AimYaw=Mathf.Clamp(Mathf.Atan2(relative.x,Mathf.Max(.20f,relative.z+.65f))*Mathf.Rad2Deg,-47f,47f);
+            machine.AimPitch=Mathf.Clamp(-relative.y*7f,-12f,12f);
             machine.ActionStarted=Time.unscaledTime;RefreshWorkshopMachineCargo(driver,machine);Feedback(.22f);crewRevision++;return true;
         }
         static bool TransferWorkshopSoil(WorkshopVehicleState from,WorkshopVehicleState to)

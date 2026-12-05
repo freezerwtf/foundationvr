@@ -26,7 +26,7 @@ namespace Freezer.Foundation
             ("Plasterboard and knife","Extend the blade before scoring the face of plasterboard or carving timber. Retract it when done. For plaster, load the plastering float and stroke it across the broad board face.","BLADE"),
             ("Welder","Hold Trigger with the tip against metal and move it to lay a bead. Hold steady where two pieces touch to join them.","SEAM"),
             ("Paint","Dip the paintbrush bristles in a paint container. Brush the object to apply the colour. Reload the brush when it runs dry.","BRUSH"),
-            ("Ladder and toolbelt","Grip a rung and climb hand over hand. If you have the toolbelt, release a tool near your hip to store it and grip the same slot to retrieve it.","BELT"),
+            ("Ladder and toolbelt","Grip a rung and climb hand over hand. Aim at the top section and pull trigger to extend or retract it. If you have the toolbelt, release a tool near your hip to store it and grip the same slot to retrieve it.","BELT"),
             ("Tape and angle grinder","Aim and pull Trigger to mark a start point. Aim at a second spot and pull Trigger to measure. Hold Trigger with the disc against any metal face to grind. Hold the disc across loose stock to cut it.","TOOLS"),
             ("Saving","In your own world, choose Pause, then Save to name one of ten slots. If you want automatic saves, choose a target slot in Autosave. Tutorial practice never changes your save slots.","SAVE"),
         };

@@ -78,15 +78,77 @@ namespace Freezer.Foundation
             // Rotate the host-owned tool outside of a stroke to model a new grip.
             saw.transform.rotation=Quaternion.identity;peerSawProgress.Reset();
             for(int i=0;i<8;i++)Pose(center+Vector3.up*.05f-edge+Vector3.forward*(i%2==0?.08f:-.08f),Quaternion.identity);
-            Require(pieces.Count==1,"Lengthwise blade cut timber");
+            Require(pieces.Count==1,"Sideways movement without a saw stroke cut timber");
             saw.transform.SetPositionAndRotation(position,rotation);peerSawProgress.Reset();
             for(int i=0;i<8;i++)Pose(position+Vector3.forward*(i%2==0?.08f:-.08f),rotation);
             Require(pieces.Count==2 && pieces.All(p=>p.WasCut),"Valid repeated contact strokes did not cut timber");
-            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count==2,"Cut pieces did not survive host save/reload");
+            var plywoodCentre=center+Vector3.right*1.75f;
+            Spawn(StockKind.Plywood,new Vector3(1.1f,.022f,.48f),plywoodCentre,Quaternion.identity);
+            var ripGrip=plywoodCentre+Vector3.up*.011f-edge;
+            saw.transform.SetPositionAndRotation(ripGrip,Quaternion.identity);peerSawProgress.Reset();
+            for(int i=0;i<8;i++)Pose(ripGrip+Vector3.right*(i%2==0?.08f:-.08f),Quaternion.identity);
+            var ripped=pieces.Where(p=>p.Stock==StockKind.Plywood).ToArray();
+            Require(ripped.Length==2 && ripped.All(p=>p.WasCut && p.Extents.z>.22f && p.Extents.z<.26f),
+                "Lengthwise contact strokes did not rip the plywood");
+            var repeat=ripped[0];
+            var repeatGrip=repeat.transform.position+Vector3.up*.011f-rotation*edge;
+            saw.transform.SetPositionAndRotation(repeatGrip,rotation);peerSawProgress.Reset();
+            for(int i=0;i<8;i++)Pose(repeatGrip+Vector3.forward*(i%2==0?.08f:-.08f),rotation);
+            Require(pieces.Count==5 && pieces.Count(p=>p.Stock==StockKind.Plywood && p.WasCut)==3,
+                "Already-cut plywood could not be cut again");
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count==5,"Cut pieces did not survive host save/reload");
             crewEditor=false;TickPeerSaw();Require(!peerSaw,"Demotion did not release saw");
             rejected=CrewRejected;ReceiveSawCommand(new Packet{kind="edit",tool="sawPose",code=request,epoch=crewEpoch,badge=seq+1,point=position,rh=position,rotation=rotation});
-            Require(CrewRejected>rejected && pieces.Count==2,"Viewer continued sawing after demotion");
-            relayHost=false;authenticated=false;hasPose=false;Debug.Log("[Foundation] Host saw authority smoke passed.");
+            Require(CrewRejected>rejected && pieces.Count==5,"Viewer continued sawing after demotion");
+            relayHost=false;authenticated=false;hasPose=false;
+            var snapStock=Spawn(StockKind.Timber,new Vector3(.8f,.06f,.16f),new Vector3(-5,2,-6),Quaternion.identity);
+            var cutFace=new Vector3(0,.03f,0);
+            RecordTimberKerf(snapStock,0,0,cutFace,.68f,Time.unscaledTime);
+            for(int i=0;i<7;i++)UpdateTwoHandTimberPressure(snapStock,Vector3.forward*.22f,.05f);
+            Require(pieces.Contains(snapStock),"An across-kerf motion with no opening broke the stock");
+            for(int i=0;i<7 && pieces.Contains(snapStock);i++)UpdateTwoHandTimberPressure(snapStock,Vector3.right*.22f,.05f);
+            Require(!pieces.Contains(snapStock) && pieces.Count==7 &&
+                pieces.Count(p=>p && p.transform.Find("Broken grain"))==2,"Two-hand pressure did not visibly snap the kerf");
+            var weldTip=tools.Single(t=>t.Tool==ToolKind.Welder);weldTip.gameObject.SetActive(true);
+            var seam=new Vector3(-7,2,-6);var vertical=Quaternion.Euler(0,0,90);
+            var lower=Spawn(StockKind.MetalPipe,new Vector3(.48f,.04f,.04f),seam-Vector3.up*.24f,vertical);
+            var upper=Spawn(StockKind.MetalPipe,new Vector3(.48f,.04f,.04f),seam+Vector3.up*.24f,vertical);
+            weldTip.transform.position+=seam+Vector3.forward*.003f-weldTip.WorkingTip.position;
+            Physics.SyncTransforms();
+            for(int i=0;i<18;i++)UpdatePhysicalWeld(weldTip,true,.05f);
+            Require(joints.Any(j=>j.HasWeld && SameFastenerPair(j,lower,upper)),"Torch did not weld touching vertical pipe ends");
+            ResetWeldContact();
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && joints.Any(j=>j.HasWeld),
+                "Pipe weld data did not survive save/reload");
+            var angledBoard=Spawn(StockKind.Plywood,new Vector3(.80f,.022f,.50f),new Vector3(-2,2,-5),Quaternion.Euler(22,41,14));
+            var angledSheet=Spawn(StockKind.SheetSteel,SheetSteelSize(0),new Vector3(-4,2,-5),Quaternion.Euler(17,63,24));
+            var angledNormal=new Vector2(.63f,.78f).normalized;
+            Require(TryCutStockPrism(angledBoard,angledNormal,.04f) && TryCutStockPrism(angledSheet,angledNormal,-.04f),
+                "An oblique cut failed on tilted plywood or sheet steel");
+            var angled=pieces.Where(p=>HasCutFootprint(p.CutFootprint)).ToArray();
+            Require(angled.Length==4 && angled.All(p=>p.GetComponentInChildren<MeshCollider>() && !p.GetComponentInChildren<BoxCollider>()),
+                "Diagonal stock did not receive an exact convex collision mesh");
+            Require(angled.All(p=>p.CutFootprint.Select((v,i)=>v-p.CutFootprint[(i+1)%p.CutFootprint.Length])
+                .Any(edge=>Mathf.Abs(edge.x)>.012f && Mathf.Abs(edge.y)>.012f)), "Oblique cuts silently snapped to a cardinal axis");
+            float combined=angled.Where(p=>p.Stock==StockKind.Plywood).Sum(p=>FootprintArea(p.CutFootprint));
+            Require(Mathf.Abs(combined-.40f)<.001f,"The two halves did not conserve the original sheet area");
+            var crafted=angled.First(p=>p.Stock==StockKind.SheetSteel);
+            var malformed=(Vector2[])crafted.CutFootprint.Clone();
+            Array.Reverse(malformed);
+            Require(!ValidCutFootprint(new PieceData{Stock=crafted.Stock,Size=crafted.Extents,WasCut=true,CutFootprint=malformed}),
+                "Invalid clockwise net/save footprint was accepted");
+            Require(TrySaveWorkshop() && ReadWorkshop(workshopSlot,false) && pieces.Count(p=>HasCutFootprint(p.CutFootprint))==4,
+                "Diagonal footprint was lost on save/reload");
+            var wireWorld=JsonUtility.FromJson<WorldData>(JsonUtility.ToJson(CaptureWorkshop()));
+            Require(wireWorld.Schema==3,"Diagonal snapshots did not require the new schema");
+            wireWorld.Schema=2;
+            bool acceptedLegacy=true;
+            try{ValidateWorkshop(wireWorld);}catch(System.IO.InvalidDataException){acceptedLegacy=false;}
+            Require(!acceptedLegacy,"Legacy schema accepted an incompatible shape");
+            wireWorld.Schema=3;ValidateWorkshop(wireWorld);replicaRevision=-1;ApplyReplica(wireWorld);
+            Require(pieces.Count(p=>HasCutFootprint(p.CutFootprint) && p.GetComponentInChildren<MeshCollider>())==4,
+                "Diagonal geometry did not survive the multiplayer snapshot");
+            Debug.Log("[Foundation] Saw authority, repeated cuts, timber snap, oblique geometry and pipe weld smoke passed.");
         }
     }
 }

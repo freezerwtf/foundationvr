@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Freezer.Foundation
 {
-    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood, AngleBracket, CinderBlock, MetalPipe, Ladder, Hinge, Wheelbarrow, OSB, Excavator, DumpTruck }
+    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood, AngleBracket, CinderBlock, MetalPipe, Ladder, Hinge, Wheelbarrow, OSB, Excavator, DumpTruck, TrafficCone=29, StreetBarrier=30, Scaffold=31, MaterialBucket=25, SandPatch=26, WaterPatch=27, DirtPatch=28 }
     public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush, BrickTrowel, PlasteringFloat, Eraser, MeasuringTape, AngleGrinder, SpiritLevel }
     public sealed class SiteObject : MonoBehaviour
     {
@@ -16,8 +16,10 @@ namespace Freezer.Foundation
         public bool IsTool,WasCut,PaletteManaged;
         public bool DrywallScored; public float DrywallScoreX;
         public int SupplyUnits, MortarUnits;
+        public float BucketSoil;
         public string Id;
         public Vector3 Extents, HomePosition;
+        [NonSerialized] public Vector2[] CutFootprint;
         public Quaternion HomeRotation;
         public bool HasPencilTip;
         public Vector3 PencilTip, PencilAxis;
@@ -27,7 +29,7 @@ namespace Freezer.Foundation
         public bool HasGripLocal; public Vector3 GripLocal;
         [NonSerialized] public bool HasFreeGrabPoint, BuriedByEarthwork;
         [NonSerialized] public Vector3 FreeGrabLocal;
-        public Transform AggregateFill,PaintFill;
+        public Transform AggregateFill,PaintFill,BulkFill;
         public int PaintColour,PaintCharge;
         public Mesh PaintMesh,IncisionMesh;
         public readonly List<TimberIncision> Incisions=new();
@@ -88,10 +90,12 @@ namespace Freezer.Foundation
         public bool WasCut;
         public bool DrywallScored; public float DrywallScoreX;
         public int SupplyUnits, MortarUnits;
+        public float BucketSoil;
         public float WheelbarrowSoil;
         public int WheelbarrowGravel;
         public float WorkshopMachineSoil;
         public Vector3 Position, Size;
+        public Vector2[] CutFootprint;
         public Quaternion Rotation;
         public List<Vector3> Marks = new();
         public List<Vector3> FastenerTargets = new();

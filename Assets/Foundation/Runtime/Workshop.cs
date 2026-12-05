@@ -216,6 +216,7 @@ namespace Freezer.Foundation
             } };
             if (soilAlbedo) Destroy(pixels);
             terrain.materialTemplate=soilMat; terrain.heightmapPixelError=8;
+            if(soilAlbedo)PaintWorkshopGrass(soil,soilAlbedo,soilNormal);
             BuildGarageInterior();
             BuildReferenceOutdoor();
         }

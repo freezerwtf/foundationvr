@@ -28,15 +28,18 @@ namespace Freezer.Foundation
             }
             foreach(var tool in new[]{ToolKind.MeasuringTape,ToolKind.AngleGrinder})
                 Require(tools.Any(t=>t && t.Tool==tool && t.PaletteManaged),"New licensed tool missing: "+tool);
-            Require(ResolveSpawnSelection(WheelbarrowMaterialId,0,out var barrowKind,out var barrowSize) &&
+            var barrowKind=StockKind.Wheelbarrow;var barrowSize=WheelbarrowSize;
+            Require(!ResolveSpawnSelection(WheelbarrowMaterialId,0,out _,out _) &&
                 barrowKind==StockKind.Wheelbarrow && !CrewMaterialAllowed(WheelbarrowMaterialId,0),
-                "Free host wheelbarrow missing or sent through the guest placement workflow.");
+                "Retired wheelbarrow visible in the current spawn palette.");
+            VerifyBulkBucketWorkflow();
             var barrow=Spawn(barrowKind,barrowSize,new Vector3(-6,2,-3),Quaternion.identity);
             var shovel=tools.Single(t=>t.Tool==ToolKind.Shovel);
             SetShovelLoad(.035f,1,shovel);
             Require(TryLoadWheelbarrow(barrow.transform.TransformPoint(BarrowTrough),shovel) &&
                 Mathf.Abs(WheelbarrowSoilForSave(barrow)-.035f)<.0001f && shovelLoad==0,
                 "Wheelbarrow loading lost or duplicated soil from the shovel.");
+            VerifyConstructionSiteProps();
             VerifyWorkshopMachines();
             var pipe=pieces.Single(p=>p.Stock==StockKind.MetalPipe);
             var trimmed=Spawn(StockKind.MetalPipe,new Vector3(.50f,pipe.Extents.y,pipe.Extents.z),new Vector3(-5,3,-4),Quaternion.identity);
@@ -58,6 +61,21 @@ namespace Freezer.Foundation
                 "Cut pipe did not survive save round-trip.");
             ResetWorkshop();
         }
+        void VerifyConstructionSiteProps()
+        {
+            foreach(int id in new[]{ConeMaterialId,BarrierMaterialId,ScaffoldMaterialId}){
+                Require(ResolveSpawnSelection(id,0,out var stock,out var dimensions),"Licensed site prop unavailable: "+id);
+                Require(SitePropLoaded(stock) && ValidExpandedStock(new PieceData{Stock=stock,Size=dimensions}),
+                    "Site prop save validation did not match catalogue size: "+stock);
+                var prop=Spawn(stock,dimensions,new Vector3(-8,5+id*.04f,-4),Quaternion.identity);
+                Require(prop.GetComponentInChildren<MeshFilter>() && prop.GetComponentsInChildren<BoxCollider>().Length>=3,
+                    "Licensed prop mesh or shape colliders missing: "+stock);
+            }
+            var extension=Spawn(StockKind.Ladder,LadderSize(1),new Vector3(-7,5,-4),Quaternion.identity);
+            Require(extension.GetComponentsInChildren<BoxCollider>().Length==22 &&
+                OnExtendableLadderRung(extension,new Vector3(0,LadderRungY(2.10f,8)+.45f,0)),
+                "Extended ladder visual or upper rung grip missing.");
+        }
         void VerifyWorkshopMachines()
         {
             Require(ResolveSpawnSelection(ExcavatorMaterialId,0,out var excavator,out var excSize), "Excavator unavailable.");
@@ -68,7 +86,11 @@ namespace Freezer.Foundation
             Require(a.Body.isKinematic && b.Body.isKinematic && !CanLiftWorkshopMachine(a) && !CanLiftWorkshopMachine(b),
                 "Vehicle should be driven, not physically lifted.");
             var bucket=WorkshopMachineState(a);var bed=WorkshopMachineState(b);
-            Require(bucket && bed && bucket.Bucket && bed.MovingFrame,"Vehicle model rig unavailable.");
+            Require(bucket && bed && bucket.Bucket && bucket.Slew && bucket.Dipper && bed.MovingFrame &&
+                bucket.Bucket.parent==bucket.Dipper && bucket.Dipper.parent==bucket.MovingFrame &&
+                bucket.MovingFrame.parent==bucket.Slew,"Independent vehicle joints unavailable.");
+            Require(bed.Cargo.GetComponent<MeshFilter>().sharedMesh.vertexCount==771,
+                "Truck bed is missing the textured packed-soil shape.");
             bucket.Soil=.18f;
             Require(TransferWorkshopSoil(bucket,bed) && Mathf.Abs(bed.Soil-.18f)<.0001f && bucket.Soil==0,
                 "Excavator transfer lost or duplicated soil.");

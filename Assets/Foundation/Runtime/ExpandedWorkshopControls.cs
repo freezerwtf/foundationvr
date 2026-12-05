@@ -23,7 +23,7 @@ namespace Freezer.Foundation
             }
             bool removableTool=target && target.IsTool && target.PaletteManaged && target!=held && target!=leftHeld && target!=peerSaw && !ToolInExpandedBelt(target);
             bool removable=target && !target.IsTool && target!=held && target!=leftHeld &&
-                target!=peerRackItem && pieces.Contains(target) && target.Stock!=StockKind.GravelPatch &&
+                target!=peerRackItem && pieces.Contains(target) && !IsLooseBulkPatch(target.Stock) &&
                 target.Stock!=StockKind.Concrete && target.Stock!=StockKind.SurveyStake &&
                 WheelbarrowSoilForSave(target)<=SoilNoiseEpsilon && WheelbarrowGravelForSave(target)==0 && WorkshopMachineSoilForSave(target)<=SoilNoiseEpsilon &&
                 !joints.Any(j=>j.A==target.Id || j.B==target.Id) &&
@@ -125,7 +125,7 @@ namespace Freezer.Foundation
             foreach(var item in pieces){
                 if(!item || item.Stock!=StockKind.Ladder || !LadderStillClimbable(item,hand))continue;
                 var local=item.transform.InverseTransformPoint(hand.position);
-                if(Mathf.Abs(local.x)>item.Extents.x*.39f || !Enumerable.Range(0,9).Any(i=>Mathf.Abs(local.y-LadderRungY(item.Extents.y,i))<.086f))continue;
+                if(!OnExtendableLadderRung(item,local))continue;
                 ladderGrab=item;ladderGrabHand=hand;ladderHandY=walker.transform.InverseTransformPoint(hand.position).y;Feedback(.12f);
                 PlayWorkshopCue(WorkshopCue.LadderRung,hand.position);return true;
             }

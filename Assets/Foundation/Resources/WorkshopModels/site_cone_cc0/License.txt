@@ -1,0 +1,5 @@
+“Generic apron safety cone, 28 in tall” by CadCraft, CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://getcadcraft.com/library/item/generic-apron-safety-cone-28-in-tall
+https://getcadcraft.com/library/file/11740/item.json?dl=1
+Source document SHA-256: c0d2e6f27fbf2edc0c58ef2f113794d565a6321f3e623e87f1eb8ef1b5567e19
+Converted to metre-scale Y-up OBJ; grouped by runtime finish.

@@ -130,7 +130,7 @@ namespace Freezer.Foundation
         bool BracketMountSurface(Vector3 probe,Vector3 preferred,SiteObject bracket,SiteObject exclude,
                                  out SiteObject item,out Vector3 surface,out Vector3 normal)
         {
-            item=null;surface=normal=default;float best=.037f;
+            item=null;surface=normal=default;float best=.048f;
             foreach(var board in pieces){
                 if(!board || board==bracket || board==exclude || !IsTimberStock(board.Stock) ||
                     !board.gameObject.activeInHierarchy || TouchesUncured(board))continue;
@@ -138,7 +138,7 @@ namespace Freezer.Foundation
                 var side=board.transform.InverseTransformDirection(preferred);
                 var half=board.Extents*.5f;
                 for(int i=0;i<3;i++){
-                    if(Mathf.Abs(side[i])<.92f)continue;
+                    if(Mathf.Abs(side[i])<.88f)continue;
                     var face=Vector3.zero;face[i]=Mathf.Sign(side[i]);
                     var on=p;on[i]=half[i]*face[i];
                     int j=(i+1)%3,k=(i+2)%3;

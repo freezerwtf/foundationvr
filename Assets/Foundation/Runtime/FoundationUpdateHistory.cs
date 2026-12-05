@@ -21,7 +21,7 @@ namespace Freezer.Foundation
 
         // Match recorded builds. An internal build is not a public or private-beta release.
         static readonly HistoryRelease[] FoundationHistory={
-            new("0.10.3","Quest playtest", "Online username verification, larger shop cards with fabric previews, and an animated grinder disc.", "The fixed startup splash and Play offline shortcut.", "Slightly higher jumps, textured clothing packs, and separate grinder sounds for free spin and metal contact.", "Clearer connection and retry guidance for usernames and multiplayer."),
+            new("0.10.3","Workshop and vehicles", "Two-hand carrying for loose workshop stock and shovels; gravel, sand, water and dirt buckets; traffic cones, site barriers and scaffolding; an extendable ladder.", "New wheelbarrow spawns, the fixed startup splash, the Play offline shortcut, and routine fastening/cutting popups. Existing wheelbarrows are kept in saves.", "Larger shovel scoops, progressive saw and grinder cuts, articulated excavation controls, vehicle sound and soil-textured loads. The shop has larger cards and fabric previews.", "Joined parts follow as one assembly during grabs; floor recovery moves the whole assembly instead of one piece. Bracket alignment, close fastener pickup, and networking and username errors are clearer."),
             new("0.10.2","Quest playtest", "A 3D workshop backdrop for startup menus and complimentary in-game extras for approved Staff accounts.",
                 "The experimental shed and the startup studio-code prompt.",
                 "Grinding and welding can leave marks on a single piece of metal. The shop shows a catalogue preview when checkout is not enabled.",

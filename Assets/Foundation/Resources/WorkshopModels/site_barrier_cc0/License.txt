@@ -1,0 +1,5 @@
+“Generic site pedestrian barrier, 6.5 ft” by CadCraft, CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://getcadcraft.com/library/item/generic-site-pedestrian-barrier-6-5-ft
+https://getcadcraft.com/library/file/12183/item.json?dl=1
+Source document SHA-256: 8449a99f9ddc2c101655afe2cf3e26fa62aae72419017271836c69b598b8c485
+Converted to metre-scale Y-up OBJ; grouped by runtime finish.

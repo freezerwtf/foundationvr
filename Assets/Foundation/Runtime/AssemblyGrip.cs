@@ -18,7 +18,7 @@ namespace Freezer.Foundation
    foreach(var node in nodes){
     if(node==root)continue;
     var b=node.Body;parts.Add((node,root.transform.InverseTransformPoint(node.transform.position),Quaternion.Inverse(root.transform.rotation)*node.transform.rotation,b.detectCollisions,b.interpolation));
-    b.linearVelocity=Vector3.zero;b.angularVelocity=Vector3.zero;b.isKinematic=true;b.detectCollisions=false;b.interpolation=RigidbodyInterpolation.None;
+    if(!b.isKinematic){b.linearVelocity=Vector3.zero;b.angularVelocity=Vector3.zero;}
    }
    root.Body.interpolation=RigidbodyInterpolation.None;assemblies[root]=parts;
   }
@@ -30,15 +30,30 @@ namespace Freezer.Foundation
   void EndAssemblyCarry(SiteObject root)
   {
    if(!root||!assemblies.TryGetValue(root,out var parts))return;
-   UpdateAssemblyCarry(root);assemblies.Remove(root);
-   foreach(var p in parts)if(p.item&&p.item.Body){p.item.Body.detectCollisions=p.collisions;p.item.Body.isKinematic=false;p.item.Body.interpolation=p.interpolation;}
+   // Resolve the release as one rigid body before bringing constraints and collisions
+   // back into the solver. Moving only one member stretches fixed joints on the next tick.
+   UpdateAssemblyCarry(root);
+   Physics.SyncTransforms();
+   float lift=AssemblyReleaseLift(root,true);
+   foreach(var p in parts)if(p.item)lift=Mathf.Max(lift,AssemblyReleaseLift(p.item,true));
+   if(lift>0){
+    root.transform.position+=Vector3.up*lift;UpdateAssemblyCarry(root);Physics.SyncTransforms();
+   }
+   assemblies.Remove(root);
+   StabilizeAssemblyBody(root.Body);
+   foreach(var p in parts)if(p.item && p.item.Body){
+    var body=p.item.Body;
+    body.isKinematic=false;StabilizeAssemblyBody(body);
+    body.linearVelocity=Vector3.zero;body.angularVelocity=Vector3.zero;
+    body.detectCollisions=p.collisions;body.interpolation=p.interpolation;
+   }
    root.Body.interpolation=RigidbodyInterpolation.Interpolate;
   }
 
   static bool UsesContactCarry(SiteObject item)=>item &&
-      (item.IsTool?item.Tool==ToolKind.Shovel:IsTimberStock(item.Stock)||item.Stock==StockKind.SheetSteel);
+      (item.IsTool?item.Tool==ToolKind.Shovel:IsTimberStock(item.Stock)||IsSteelStock(item.Stock)||item.Stock==StockKind.MetalPipe);
 
-  bool TryUpdateContactCarry(SiteObject item,Transform aim,Vector3 gripPosition)
+  bool TryUpdateContactCarry(SiteObject item,Transform aim)
   {
    if(!item.HasFreeGrabPoint || !UsesContactCarry(item))return false;
    bool timber=!item.IsTool && IsTimberStock(item.Stock);
@@ -46,7 +61,7 @@ namespace Freezer.Foundation
    if(grip.Item!=item){
     grip.Item=item;
     grip.LocalContact=item.FreeGrabLocal;
-    if(timber)grip.HandLocalContact=aim.InverseTransformPoint(item.transform.TransformPoint(grip.LocalContact));
+    grip.HandLocalContact=aim.InverseTransformPoint(item.transform.TransformPoint(grip.LocalContact));
     grip.RelativeRotation=Quaternion.Inverse(aim.rotation)*item.transform.rotation;
    }
    var desiredRotation=aim.rotation*grip.RelativeRotation;
@@ -59,7 +74,7 @@ namespace Freezer.Foundation
     UpdateAssemblyCarry(item);
     return true;
    }
-   var desiredPosition=gripPosition-desiredRotation*grip.LocalContact;
+   var desiredPosition=aim.TransformPoint(grip.HandLocalContact)-desiredRotation*grip.LocalContact;
    float dt=Mathf.Min(.04f,Time.unscaledDeltaTime);
    // Small mass-dependent inertia with no accumulated spring energy or throw on release.
    float rate=item.IsTool?37f:Mathf.Lerp(29f,20f,Mathf.Clamp01(item.Body.mass/20f));
@@ -94,7 +109,7 @@ namespace Freezer.Foundation
   bool LooseGroundItem(SiteObject item)=>item && item.Body && item.gameObject.activeInHierarchy &&
       item!=held && item!=leftHeld && item!=peerSaw && item!=peerRackItem && item.Body.detectCollisions &&
       (item.BuriedByEarthwork || !item.Body.isKinematic) &&
-      (item.IsTool || (item.Stock!=StockKind.SurveyStake && item.Stock!=StockKind.GravelPatch && item.Stock!=StockKind.Concrete));
+      (item.IsTool || (item.Stock!=StockKind.SurveyStake && !IsLooseBulkPatch(item.Stock) && item.Stock!=StockKind.Concrete));
 
   static bool GarageFloorContains(Vector3 p)=>Mathf.Abs(p.x)<=4.20f && p.z>=-.15f && p.z<=7.35f;
   bool TryGroundFloor(Vector3 at,out float height)
@@ -124,11 +139,60 @@ namespace Freezer.Foundation
    return true;
   }
 
+  static void StabilizeAssemblyBody(Rigidbody body)
+  {
+   body.maxDepenetrationVelocity=Mathf.Min(body.maxDepenetrationVelocity,2.2f);
+   body.solverIterations=Mathf.Max(body.solverIterations,12);
+   body.solverVelocityIterations=Mathf.Max(body.solverVelocityIterations,4);
+   if(!body.isKinematic)body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
+  }
+
+  float AssemblyReleaseLift(SiteObject item,bool releasing)
+  {
+   if(!item || !item.Body || item.BuriedByEarthwork)return 0;
+   if(!TryItemBounds(item,out var bounds)){
+    if(!releasing)return 0;
+    // A held item has collision detection disabled. On backends that return an
+    // empty collider bounds for it, enclose its saved dimensions in world space.
+    var x=item.transform.right*item.Extents.x;
+    var y=item.transform.up*item.Extents.y;
+    var z=item.transform.forward*item.Extents.z;
+    var size=new Vector3(Mathf.Abs(x.x)+Mathf.Abs(y.x)+Mathf.Abs(z.x),
+                         Mathf.Abs(x.y)+Mathf.Abs(y.y)+Mathf.Abs(z.y),
+                         Mathf.Abs(x.z)+Mathf.Abs(y.z)+Mathf.Abs(z.z));
+    bounds=new Bounds(item.transform.position,size);
+   }
+   if(!TryFloorBeneath(bounds,out float floor))return 0;
+   // A slight overlap can be removed at release; the periodic path runs only
+   // for actual tunnelling and leaves planks spanning a trench alone.
+   if((releasing?bounds.min.y:bounds.max.y)>=floor-.024f)return 0;
+   return floor-bounds.min.y+.022f;
+  }
+
+  void RecoverJoinedStockBelowFloor(SiteObject item)
+  {
+   if(AssemblyReleaseLift(item,false)<=0 || !TryCollectAssembly(item,out var group) || group.Count<2)return;
+   float lift=0;
+   foreach(var member in group)lift=Mathf.Max(lift,AssemblyReleaseLift(member,false));
+   if(lift<=0)return;
+   foreach(var member in group){
+    var body=member.Body;
+    body.position+=Vector3.up*lift;
+    body.linearVelocity=Vector3.zero;body.angularVelocity=Vector3.zero;
+    body.WakeUp();
+   }
+   crewRevision++;
+  }
+
   void CorrectReleasedItemBelowFloor(SiteObject item,bool justReleased=false)
   {
    if((!justReleased && !LooseGroundItem(item)) || !item || !item.Body || item.BuriedByEarthwork || !TryItemBounds(item,out var bounds) ||
       !TryGroundFloor(bounds.center,out var centreFloor) || bounds.max.y>=centreFloor-.024f ||
       !TryFloorBeneath(bounds,out var floor) || bounds.max.y>=floor-.024f)return;
+   if(!EarthworkJointFree(item)){
+    if(!justReleased)RecoverJoinedStockBelowFloor(item);
+    return;
+   }
    var velocity=item.Body.linearVelocity;
    item.Body.position=item.transform.position+Vector3.up*(floor-bounds.min.y+.022f);
    item.Body.linearVelocity=new Vector3(velocity.x,0,velocity.z)*.25f;
@@ -224,7 +288,7 @@ namespace Freezer.Foundation
     if(world.Pieces==null || world.BuriedPieceIds.Count>world.Pieces.Count)return false;
     var eligible=new HashSet<string>();
     foreach(var p in world.Pieces)if(p!=null && p.Stock!=StockKind.Concrete &&
-        p.Stock!=StockKind.GravelPatch && p.Stock!=StockKind.SurveyStake && !string.IsNullOrEmpty(p.Id))
+        !IsLooseBulkPatch(p.Stock) && p.Stock!=StockKind.SurveyStake && !string.IsNullOrEmpty(p.Id))
      eligible.Add(p.Id);
     foreach(var id in world.BuriedPieceIds)if(!eligible.Remove(id))return false;
    }

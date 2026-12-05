@@ -32,11 +32,13 @@ namespace Freezer.Foundation
             blueprintGhostMaterial.renderQueue=3000;
             foreach(var part in blueprintSelected.parts)
             {
-                var cube=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                bool shaped=HasCutFootprint(part.footprint);
+                var cube=shaped?new GameObject("Cut blueprint preview"):GameObject.CreatePrimitive(PrimitiveType.Cube);
+                if(shaped)BuildCutPrismMesh(cube,part.footprint,part.size.y);
                 cube.layer=2;cube.transform.SetParent(blueprintGhost.transform,false);
-                var collider=cube.GetComponent<Collider>();collider.enabled=false;Destroy(collider);
+                var collider=cube.GetComponent<Collider>();if(collider){collider.enabled=false;Destroy(collider);}
                 cube.GetComponent<Renderer>().sharedMaterial=blueprintGhostMaterial;
-                cube.transform.localScale=part.size;blueprintGhostParts.Add(cube.transform);
+                cube.transform.localScale=shaped?Vector3.one:part.size;blueprintGhostParts.Add(cube.transform);
             }
             blueprintAimMode=2;blueprintGhost.SetActive(false);
             CloseMenuUI();Tell("Aim at clear ground outside and press the right trigger. Open Pause to cancel.");
@@ -94,6 +96,7 @@ namespace Freezer.Foundation
                     BlueprintPose(part,pivot,blueprintTurns,blueprintMirrored,out var p,out var rot);
                     var item=Spawn(part.stock,part.size,p,rot);
                     newPieces.Add(item);
+                    ApplyCutFootprint(item,blueprintMirrored?MirrorCutFootprint(part.footprint):part.footprint);
                     item.WasCut=part.wasCut;
                     if(item.WasCut)item.InspectionLabel+="   /   cut";
                 }
@@ -136,6 +139,8 @@ namespace Freezer.Foundation
             for(int i=0;i<blueprintGhostParts.Count;i++){
                 BlueprintPose(blueprintSelected.parts[i],pivot,blueprintTurns,blueprintMirrored,out var p,out var r);
                 blueprintGhostParts[i].SetPositionAndRotation(p,r);
+                if(HasCutFootprint(blueprintSelected.parts[i].footprint))
+                    blueprintGhostParts[i].localScale=new Vector3(blueprintMirrored?-1f:1f,1f,1f);
             }
             blueprintGhostMaterial.color=blueprintPreviewClear?new Color(.28f,.72f,1f,.35f):new Color(1f,.27f,.19f,.33f);
             if(!select)return true;

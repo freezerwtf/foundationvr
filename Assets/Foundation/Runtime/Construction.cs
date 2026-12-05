@@ -20,7 +20,7 @@ namespace Freezer.Foundation
         bool SpawnPaletteOpen => IsMainMenuOpen() && menuTab==21;
 
         static bool CrewMaterialAllowed(int kind,int variant)=>variant>=0 && kind!=4 && kind!=6 &&
-            kind!=8 && kind!=9 && kind!=11 && kind!=15 && kind!=17 && kind!=WheelbarrowMaterialId && kind!=ExcavatorMaterialId && kind!=DumpTruckMaterialId && variant<SpawnOptionCount(kind);
+            kind!=8 && !IsBulkBucketOption(kind) && kind!=9 && kind!=11 && kind!=15 && kind!=17 && kind!=WheelbarrowMaterialId && kind!=ExcavatorMaterialId && kind!=DumpTruckMaterialId && variant<SpawnOptionCount(kind);
         bool GuestPaletteReady=>CrewGuest && authenticated && crewEditor && replicaRevision>=0 && (relay==null || (relayHostOnline && !relayAwaitingSite));
         bool SpawnSelection(out StockKind stock,out Vector3 size)=>ResolveSpawnSelection(materialKind,materialVariant,out stock,out size);
         static bool ResolveSpawnSelection(int kind,int variant,out StockKind stock,out Vector3 size)
@@ -51,15 +51,18 @@ namespace Freezer.Foundation
                 case 20: stock=StockKind.MetalPipe;size=MetalPipeSize(variant);break;
                 case 21: stock=StockKind.Ladder;size=LadderSize(variant);break;
                 case 22: stock=StockKind.Hinge;size=HingeSize;break;
-                case WheelbarrowMaterialId: stock=StockKind.Wheelbarrow;size=WheelbarrowSize;break;
+                case EmptyBucketMaterialId:case SandBucketMaterialId:case WaterBucketMaterialId:case DirtBucketMaterialId: stock=StockKind.MaterialBucket;size=AggregateBucketSize;break;
                 case ExcavatorMaterialId: stock=StockKind.Excavator;size=ExcavatorSize;break;
                 case DumpTruckMaterialId: stock=StockKind.DumpTruck;size=DumpTruckSize;break;
+                case ConeMaterialId: stock=StockKind.TrafficCone;size=ConeSize;break;
+                case BarrierMaterialId: stock=StockKind.StreetBarrier;size=BarrierSize;break;
+                case ScaffoldMaterialId: stock=StockKind.Scaffold;size=ScaffoldSize;break;
                 default:return false;
             }
-            if(stock==StockKind.AggregateBucket || stock==StockKind.PaintPot || stock==StockKind.MortarBucket)
+            if(IsCargoBucket(stock) || stock==StockKind.PaintPot || stock==StockKind.MortarBucket)
                 return Resources.Load<GameObject>("WorkshopModels/concrete_bucket/Mesh");
             if(stock==StockKind.Ladder)return Resources.Load<GameObject>("WorkshopModels/ladder_sectioned_01/Mesh");
-            if(stock==StockKind.Wheelbarrow)return Resources.Load<GameObject>("WorkshopModels/wheelbarrow_cc0/Mesh");
+            if(SitePropModel(stock)!=null)return SitePropLoaded(stock);
             if(WorkshopMachine(stock))return Resources.Load<GameObject>("WorkshopModels/"+WorkshopMachineModel(stock)+"/Mesh");
             return true;
         }
@@ -140,12 +143,12 @@ namespace Freezer.Foundation
                 spawnGhostOffset=fitted.center;
                 var fill=PaintFillVisual(spawnGhost.transform,fitted,SpawnPaintIndex(materialKind,materialVariant));
                 fill.localPosition=fitted.center+Vector3.up*fitted.size.y*.15f;
-            }else if(spawnGhostStock==StockKind.AggregateBucket){
+            }else if(IsCargoBucket(spawnGhostStock)){
                 if(!PlaceImported("concrete_bucket",spawnGhost.transform,Vector3.zero,AggregateBucketSize,Quaternion.identity,out var fitted)){
                     spawnSelected=false;ClearSpawnGhost();AlertMenu("Gravel bucket model unavailable.");return;
                 }
                 spawnGhostSize=fitted.size;spawnGhostOffset=fitted.center;
-                AddAggregateMesh(spawnGhost.transform,fitted.center+Vector3.up*fitted.size.y*.23f,new(fitted.size.x*.61f,.043f,fitted.size.z*.61f));
+                ConfigureBulkPreview(spawnGhost.transform,fitted,spawnGhostStock==StockKind.AggregateBucket?GravelCargo:CargoForBucketChoice(materialKind));
             }else if(spawnGhostStock==StockKind.CementBag){
                 if(!PlaceImported("cement_bag",spawnGhost.transform,Vector3.zero,spawnGhostSize,Quaternion.identity,out _,true)){
                     spawnSelected=false;ClearSpawnGhost();AlertMenu("Material model unavailable.");return;
@@ -208,7 +211,7 @@ namespace Freezer.Foundation
             if(!spawnSelected || !hit.HasValue || (!spawnGhostIsTool && !CanUseWorkshopStock(materialKind)) || (CrewGuest && (!GuestPaletteReady || (!spawnGhostIsTool && !CrewMaterialAllowed(materialKind,materialVariant)))))return false;
             if(CrewGuest && (!rightTracked || (hit.Value.point-rightAnchor.position).sqrMagnitude>3.2f*3.2f))return false;
             int quantity=spawnGhostIsTool?1:materialQuantity;
-            if(!spawnGhostIsTool && (pieces.Count+quantity>400 || ((spawnGhostStock==StockKind.WaterCan || spawnGhostStock==StockKind.AggregateBucket) && pieces.Count(p=>p.Stock==spawnGhostStock)>=4)))return false;
+            if(!spawnGhostIsTool && (pieces.Count+quantity>400 || !CanSpawnAdditionalCargoBucket(spawnGhostStock,quantity,pieces)))return false;
             if(!spawnGhostIsTool && WorkshopMachine(spawnGhostStock)){
                 if(CrewGuest || hit.Value.collider is not TerrainCollider || !OutdoorDigCentre(hit.Value.point) ||
                     pieces.Count(o=>o && !o.IsTool && WorkshopMachine(o.Stock))>=8)return false;
@@ -273,6 +276,7 @@ namespace Freezer.Foundation
             }else{
                 for(int i=0;i<materialQuantity;i++){
                     var item=Spawn(spawnGhostStock,spawnGhostSize,position+Vector3.up*PaletteStackStep(spawnGhostSize)*i,Quaternion.identity);
+                    if(item.Stock==StockKind.MaterialBucket){int cargo=CargoForBucketChoice(materialKind);SetBucketCargo(item,cargo,cargo==EmptyCargo?0:2,cargo==DirtCargo?PresetSoilMeasure*2f:0);}
                     if(item.Stock==StockKind.PaintPot){item.PaintColour=SpawnPaintIndex(materialKind,materialVariant);if(materialKind==15)item.InspectionLabel="Mixing plaster";RefreshPaintPot(item);}
                 }
             }
@@ -381,14 +385,14 @@ namespace Freezer.Foundation
                 }
                 var box=o.AddComponent<BoxCollider>();box.center=paintFit.center;box.size=paintFit.size;
                 x.SupplyUnits=PaintPotCapacity;x.PaintFill=PaintFillVisual(o.transform,paintFit,0);RefreshPaintPot(x);
-            }else if(stock==StockKind.AggregateBucket){
+            }else if(IsCargoBucket(stock)){
                 if(!PlaceImported("concrete_bucket",o.transform,Vector3.zero,AggregateBucketSize,Quaternion.identity,out var bucketFit)){
                     Destroy(o);throw new InvalidOperationException("Licensed gravel bucket is unavailable.");
                 }
                 var box=o.AddComponent<BoxCollider>();box.center=bucketFit.center;box.size=bucketFit.size;
-                x.SupplyUnits=AggregateBucketCapacity;
+                x.SupplyUnits=stock==StockKind.AggregateBucket?AggregateBucketCapacity:0;
                 x.Extents=AggregateBucketSize;
-                x.AggregateFill=AddAggregateMesh(o.transform,bucketFit.center,new(bucketFit.size.x*.61f,.043f,bucketFit.size.z*.61f));
+
                 RefreshAggregateFill(x);
             }else if(stock==StockKind.AngleBracket){
                 BuildAngleBracket(o.transform,true);
@@ -398,9 +402,8 @@ namespace Freezer.Foundation
             }else if(BuildExpandedStock(o.transform,stock,size,true)){
             }else if(stock==StockKind.SurveyStake){
                 BuildSurveyStake(o.transform,true);
-            }else if(stock==StockKind.GravelPatch){
-                var box=o.AddComponent<BoxCollider>();box.size=size;
-                AddAggregateMesh(o.transform,Vector3.zero,size);
+            }else if(IsLooseBulkPatch(stock)){
+                BuildBulkPatch(x,size);
             }else if(stock==StockKind.Nail || stock==StockKind.Screw){
                 BuildLooseFastenerModel(o.transform,stock,size,true);
             }else shape=Box(stock+" mesh",Vector3.zero,size,stock==StockKind.OSB?OsbMaterial():IsTimberStock(stock)?wood:stock==StockKind.Steel?steel:stock==StockKind.Concrete?concrete:stock==StockKind.Drywall?porcelain:brick,o.transform);
@@ -412,19 +415,22 @@ namespace Freezer.Foundation
             if(stock==StockKind.CinderBlock)x.Body.mass=Mathf.Clamp(size.x*size.y*size.z*1050f,7f,18f);
             if(stock==StockKind.MetalPipe)x.Body.mass=Mathf.Clamp(size.x*size.y*.95f*62f,.7f,18f);
             if(stock==StockKind.Ladder)x.Body.mass=5f+size.y*2;
+            if(stock==StockKind.TrafficCone)x.Body.mass=2.4f;
+            if(stock==StockKind.StreetBarrier)x.Body.mass=14f;
+            if(stock==StockKind.Scaffold)x.Body.mass=42f;
             if(stock==StockKind.Hinge)x.Body.mass=.20f;
             if(stock==StockKind.Wheelbarrow)x.Body.mass=19f;
             if(WorkshopMachine(stock)){x.Body.mass=stock==StockKind.Excavator?950f:2400f;x.Body.isKinematic=true;}
             if(stock==StockKind.WaterCan)x.Body.mass=4f;
             if(stock==StockKind.SheetSteel)x.Body.mass=Mathf.Clamp(size.x*size.y*size.z*7800f,1f,35f);
-            if(stock==StockKind.AggregateBucket)x.Body.mass=8f;
+            if(IsCargoBucket(stock))RefreshAggregateFill(x);
             if(stock==StockKind.PaintPot || stock==StockKind.MortarBucket)x.Body.mass=3f;
             x.Body.interpolation=RigidbodyInterpolation.Interpolate;
             x.Body.maxAngularVelocity=16f;
             x.Body.solverIterations=9;
             x.Body.solverVelocityIterations=3;
             x.Body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
-            if(stock==StockKind.Concrete || stock==StockKind.GravelPatch || stock==StockKind.SurveyStake)x.Body.isKinematic=true;
+            if(stock==StockKind.Concrete || IsLooseBulkPatch(stock) || stock==StockKind.SurveyStake)x.Body.isKinematic=true;
             pieces.Add(x);crewRevision++; return x;
         }
         void BuildLooseFastenerModel(Transform root,StockKind kind,Vector3 size,bool collision)
@@ -453,7 +459,8 @@ namespace Freezer.Foundation
         {
             public SiteObject Target;
             public Vector3 LastLocal;
-            public float CutX,Travel,Stroke,LastContact;
+            public Vector2 Plane;
+            public float CutX,Travel,Stroke,LastContact; public int CutAxis;
             public int Direction,CompletedStrokes;
             public void Reset(){Target=null;Travel=Stroke=LastContact=0;Direction=CompletedStrokes=0;}
         }
@@ -556,25 +563,36 @@ namespace Freezer.Foundation
             var center=saw.transform.TransformPoint(geometry.EdgeMid);
             var edgeA=saw.transform.TransformPoint(geometry.A);
             var edgeB=saw.transform.TransformPoint(geometry.B);
-            SiteObject contact=null;Vector3 contactLocal=default;
+            SiteObject contact=null;Vector3 contactLocal=default;Vector2 contactPlane=default;int contactAxis=0;
             float best=float.PositiveInfinity;
             foreach(var item in pieces){
-                if(!item || item.IsTool || !IsTimberStock(item.Stock) || !item.gameObject.activeInHierarchy ||
-                   Mathf.Abs(Vector3.Dot(saw.transform.right,item.transform.right))>.64f)continue;
+                if(!item || item.IsTool || !IsTimberStock(item.Stock) || !item.gameObject.activeInHierarchy)continue;
                 var half=item.Extents*.5f;
                 var position=item.transform.InverseTransformPoint(center);
                 if(Mathf.Abs(position.x)>half.x+box.size.x*.48f ||
                    Mathf.Abs(position.y)>half.y+box.size.x*.48f ||
                    Mathf.Abs(position.z)>half.z+box.size.x*.48f)continue;
+                // Use the projected blade plane in stock-local coordinates, not global up
+                // or a nearest axis. Rectangular stock still has a fast exact-square path.
+                var bladeNormal=Xz(item.transform.InverseTransformDirection(saw.transform.forward));
+                if(bladeNormal.sqrMagnitude<.24f)continue;
+                var plane=bladeNormal.normalized;
+                if(plane.x<-.00001f || (Mathf.Abs(plane.x)<=.00001f && plane.y<0))plane=-plane;
+                if(progress.Target==item && Vector2.Dot(plane,progress.Plane)<0)plane=-plane;
+                if(progress.Target==item && Vector2.Dot(plane,progress.Plane)>.981f)plane=progress.Plane;
+                int axis=Mathf.Abs(plane.y)>Mathf.Abs(plane.x)?2:0;
+                bool prism=HasCutFootprint(item.CutFootprint) || Mathf.Abs(plane.x*plane.y)>.001f;
+                var bladeUp=item.transform.InverseTransformDirection(saw.transform.up);
                 for(int sample=0;sample<=16;sample++){
                     var p=item.transform.InverseTransformPoint(Vector3.Lerp(edgeA,edgeB,sample/16f));
-                    float gap=Mathf.Abs(p.y)-half.y;
-                    if(Mathf.Abs(p.x)>half.x-.075f || Mathf.Abs(p.z)>half.z+.025f || gap<-.055f || gap>.034f)continue;
-                    if(Vector3.Dot(saw.transform.up,item.transform.up)*Mathf.Sign(p.y)<.25f)continue;
-                    var error=Mathf.Abs(gap)+Mathf.Abs(p.z)*.16f;
-                    if(progress.Target==item)error+=Mathf.Abs(p.x-progress.CutX)*1.5f-.025f;
+                    if(!prism && Mathf.Abs(p[axis])>half[axis]-MinimumTimberCut(item))continue;
+                    float near=SawStockFaceError(item,p,bladeUp,half,axis,prism);
+                    if(!float.IsFinite(near))continue;
+                    var error=near+Mathf.Abs(sample-8)*.0005f;
+                    if(progress.Target==item && Vector2.Dot(plane,progress.Plane)>.98f)
+                        error+=Mathf.Abs(Vector2.Dot(plane,Xz(p))-progress.CutX)*1.5f-.025f;
                     if(error>=best)continue;
-                    contact=item;contactLocal=p;best=error;
+                    contact=item;contactLocal=p;contactAxis=axis;contactPlane=plane;best=error;
                 }
             }
             float now=Time.unscaledTime;
@@ -583,8 +601,18 @@ namespace Freezer.Foundation
                 return;
             }
             var local=contact.transform.InverseTransformPoint(center);
-            if(progress.Target!=contact || Mathf.Abs(contactLocal.x-progress.CutX)>(progress.Travel>.04f?.061f:.075f)){
-                progress.Reset();progress.Target=contact;progress.LastLocal=local;progress.CutX=contactLocal.x;progress.LastContact=now;return;
+            float contactCut=Vector2.Dot(contactPlane,Xz(contactLocal));
+            float needed=Mathf.Clamp(.18f+contact.Extents.y*1.7f,.22f,.58f);
+            if(progress.Target!=contact || Vector2.Dot(contactPlane,progress.Plane)<.98f ||
+               Mathf.Abs(contactCut-progress.CutX)>(progress.Travel>.04f?.05f:.06f)){
+                progress.Reset();progress.Target=contact;progress.LastLocal=local;progress.CutAxis=contactAxis;
+                progress.Plane=contactPlane;progress.CutX=contactCut;progress.LastContact=now;
+                if(timberKerfs.TryGetValue(contact,out var prior) && Vector2.Dot(prior.Plane,contactPlane)>.98f &&
+                   Mathf.Abs(prior.Coordinate-contactCut)<.022f){
+                    progress.Plane=prior.Plane;progress.CutX=prior.Coordinate;
+                    progress.Travel=needed*Mathf.Min(.8f,prior.Fraction);
+                }
+                return;
             }
             progress.LastContact=now;
             var delta=contact.transform.TransformVector(local-progress.LastLocal);
@@ -600,12 +628,124 @@ namespace Freezer.Foundation
             }
             progress.Direction=sign;
             progress.Stroke+=Mathf.Abs(distance);
-            float needed=contact.Extents.y>=.07f?.31f:.23f;
-            if(progress.CompletedStrokes<2 || progress.Stroke<.036f || progress.Travel+progress.Stroke<needed)return;
-            var point=contact.transform.TransformPoint(new Vector3(progress.CutX,contactLocal.y,contactLocal.z));
+            if(CanSplitStock(contact) && (progress.CompletedStrokes>0 || progress.Stroke>=.014f))
+                RecordTimberKerf(contact,contactAxis,progress.CutX,contactLocal,
+                    Mathf.Clamp01((progress.Travel+progress.Stroke*.45f)/needed),now,progress.Plane);
+            if(progress.CompletedStrokes<2 || progress.Stroke<.036f || progress.Travel+progress.Stroke<needed || !CanSplitStock(contact))return;
+            var normal=progress.Plane;float cut=progress.CutX;
+            int finalAxis=progress.CutAxis;
+            bool finalPrism=HasCutFootprint(contact.CutFootprint) || Mathf.Abs(normal.x*normal.y)>.001f;
+            if(!finalPrism){
+                contactLocal[finalAxis]=cut*(finalAxis==0?normal.x:normal.y);
+                if(Mathf.Abs(contactLocal[finalAxis])>=contact.Extents[finalAxis]*.5f-MinimumTimberCut(contact))return;
+            }
             if(leftHeld==contact)Release(ref leftHeld);if(held==contact)Release(ref held);
             if(progress==peerSawProgress && contact==peerRackItem)DropPeerRack();
-            progress.Reset();Cut(contact,point);
+            progress.Reset();
+            if(finalPrism){
+                if(TryCutStockPrism(contact,normal,cut)){Step("Cut");Feedback(.38f);}
+            }else Cut(contact,contact.transform.TransformPoint(contactLocal),finalAxis);
+        }
+        static float SawStockFaceError(SiteObject item,Vector3 point,Vector3 up,Vector3 half,int axis,bool prism)
+        {
+            if(Mathf.Abs(point.x)>half.x+.034f || Mathf.Abs(point.y)>half.y+.034f || Mathf.Abs(point.z)>half.z+.034f)
+                return float.PositiveInfinity;
+            float near=float.PositiveInfinity;
+            var outline=item.CutFootprint;
+            if(HasCutFootprint(outline)){
+                var point2=Xz(point);
+                if(!InsideOutline(outline,point2,.034f))return near;
+                float gap=Mathf.Abs(point.y)-half.y;
+                if(up.y*Mathf.Sign(point.y)>.22f && gap>=-.055f && gap<=.034f)near=Mathf.Abs(gap);
+                for(int i=0;i<outline.Length;i++){
+                    var a=outline[i];var b=outline[(i+1)%outline.Length];
+                    var edge=(b-a).normalized;var outward=new Vector2(edge.y,-edge.x);
+                    gap=Vector2.Dot(point2-a,outward);
+                    if(Vector2.Dot(outward,Xz(up))>.22f && gap>=-.055f && gap<=.034f &&
+                       Vector2.Dot(point2-a,edge)>=-.025f && Vector2.Dot(point2-b,edge)<=.025f)
+                        near=Mathf.Min(near,Mathf.Abs(gap));
+                }
+                return near;
+            }
+            for(int k=0;k<3;k++){
+                if((!prism && k==axis) || up[k]*Mathf.Sign(point[k])<.22f)continue;
+                float gap=Mathf.Abs(point[k])-half[k];
+                if(gap>=-.055f && gap<=.034f)near=Mathf.Min(near,Mathf.Abs(gap));
+            }
+            return near;
+        }
+        sealed class TimberKerf
+        {
+            public int Axis;
+            public Vector2 Plane;
+            public float Coordinate,Fraction,Pressure,Updated;
+            public Transform Scar;
+        }
+        readonly Dictionary<SiteObject,TimberKerf> timberKerfs=new();
+        Material timberKerfFinish;
+        Vector3 AxisVector(int axis){var v=Vector3.zero;v[axis]=1;return v;}
+        void RecordTimberKerf(SiteObject item,int axis,float coordinate,Vector3 at,float fraction,float now,Vector2 plane=default)
+        {
+            if(timberKerfs.Count>=128)
+                foreach(var expired in timberKerfs.Where(p=>!p.Key || now-p.Value.Updated>120f).Take(24).ToArray()){
+                    if(expired.Value.Scar)Destroy(expired.Value.Scar.gameObject);
+                    timberKerfs.Remove(expired.Key);
+                }
+            if(!timberKerfs.TryGetValue(item,out var kerf)){
+                if(timberKerfs.Count>=128)return;
+                timberKerfs[item]=kerf=new TimberKerf();
+            }
+            if(plane==Vector2.zero)plane=axis==0?Vector2.right:Vector2.up;
+            if(Vector2.Dot(kerf.Plane,plane)<.98f || Mathf.Abs(kerf.Coordinate-coordinate)>.035f){
+                kerf.Fraction=0;kerf.Pressure=0;
+            }
+            kerf.Axis=axis;kerf.Plane=plane;kerf.Coordinate=coordinate;kerf.Updated=now;
+            kerf.Fraction=Mathf.Max(kerf.Fraction,fraction);
+            var h=item.Extents*.5f;
+            int face=1;float gap=float.PositiveInfinity;
+            for(int k=0;k<3;k++){
+                if(k==axis)continue;
+                float d=Mathf.Abs(h[k]-Mathf.Abs(at[k]));
+                if(d<gap){gap=d;face=k;}
+            }
+            bool prism=HasCutFootprint(item.CutFootprint) || Mathf.Abs(plane.x*plane.y)>.001f;
+            int across=3-axis-face;
+            if(!kerf.Scar){
+                timberKerfFinish??=Shaded("Dark saw kerf",new Color(.11f,.058f,.026f),.06f);
+                var notch=Box("Progressive saw kerf",Vector3.zero,Vector3.one,timberKerfFinish,item.transform,false);
+                var collider=notch.GetComponent<Collider>();if(collider)collider.enabled=false;
+                kerf.Scar=notch.transform;
+            }
+            var pos=Vector3.zero;
+            pos[axis]=coordinate*(axis==0?plane.x:plane.y);pos[face]=(at[face]<0?-1:1)*(h[face]+.001f);
+            pos[across]=Mathf.Clamp(at[across],-h[across]*.3f,h[across]*.3f)*(1f-kerf.Fraction);
+            var dimensions=Vector3.one*.002f;dimensions[axis]=.004f;
+            dimensions[across]=item.Extents[across]*Mathf.Lerp(.10f,.95f,kerf.Fraction);
+            kerf.Scar.localRotation=Quaternion.identity;
+            if(prism && CutOutlineLine(StockOutline(item),plane,coordinate,out var start,out var end)){
+                float surface=(at.y<0?-1:1)*(h.y+.001f);
+                var midpoint=Vector2.Lerp(Vector2.Lerp(start,end,.5f),Xz(at),.36f*(1f-kerf.Fraction));
+                pos=Xyz(midpoint,surface);
+                dimensions=new Vector3(.003f,.002f,Vector2.Distance(start,end)*Mathf.Lerp(.10f,.94f,kerf.Fraction));
+                kerf.Scar.localRotation=Quaternion.LookRotation(Xyz((end-start).normalized),Vector3.up);
+            }
+            kerf.Scar.localPosition=pos;kerf.Scar.localScale=dimensions;
+        }
+        void UpdateTwoHandTimberPressure(SiteObject item,Vector3 tensionWorld,float dt)
+        {
+            if(CrewGuest || !item || item.IsTool || !IsTimberStock(item.Stock) ||
+               !timberKerfs.TryGetValue(item,out var kerf) || kerf.Fraction<.46f || !FinitePoint(tensionWorld) ||
+               !float.IsFinite(dt) || dt<=0 || !CanSplitStock(item))return;
+            float opening=Mathf.Abs(Vector3.Dot(tensionWorld,item.transform.TransformDirection(Xyz(kerf.Plane))));
+            float threshold=Mathf.Lerp(.15f,.063f,Mathf.InverseLerp(.46f,.93f,kerf.Fraction));
+            kerf.Pressure=Mathf.Clamp(kerf.Pressure+(opening>threshold?1f:-3f)*Mathf.Min(dt,.05f),0f,.4f);
+            if(kerf.Pressure<.16f)return;
+            var point=item.transform.TransformPoint(Xyz(kerf.Plane*kerf.Coordinate));
+            if(held==item)Release(ref held);if(leftHeld==item)Release(ref leftHeld);
+            PlaySawDrag(point);
+            if(HasCutFootprint(item.CutFootprint) || Mathf.Abs(kerf.Plane.x*kerf.Plane.y)>.001f){
+                if(TryCutStockPrism(item,kerf.Plane,kerf.Coordinate,true)){Step("Cut");Feedback(.38f);}
+            }else Cut(item,point,kerf.Axis,true);
         }
         void BenchCut()
         {
@@ -617,34 +757,66 @@ namespace Freezer.Foundation
             if(!candidate.Piece){Tell("Put loose timber across the saw fence first.");return;}
             Cut(candidate.Piece,candidate.Point);
         }
-        void Cut(SiteObject target,Vector3 worldPoint)
+        static float MinimumTimberCut(SiteObject item)=>item.Stock==StockKind.Drywall?.075f:.035f;
+        bool CanSplitStock(SiteObject target)=>target && pieces.Contains(target) && pieces.Count<400 &&
+            !HasWorkshopHinge(target) && !joints.Any(j=>j.A==target.Id||j.B==target.Id) &&
+            !placedNails.Values.Any(n=>n.Board==target || n.Backing==target);
+        void Cut(SiteObject target,Vector3 worldPoint,int axis=0,bool snapped=false)
         {
             if(joints.Any(j=>j.A==target.Id||j.B==target.Id)){Tell("Cut loose timber before joining it.");return;}
-            if(placedNails.Values.Any(n=>n.Board==target)){Tell("Remove fasteners before cutting this board.");return;}
+            if(HasWorkshopHinge(target) || placedNails.Values.Any(n=>n.Board==target || n.Backing==target)){Tell("Remove fasteners before cutting this board.");return;}
             if(pieces.Count>=400){Tell("Cut would exceed the piece limit.");return;}
-            var x=target.transform.InverseTransformPoint(worldPoint).x;
-            if(!CutGeometry.Split(target.Extents.x,x,out var al,out var bl,out var av,out var bv))
-            {Tell("Aim at the side or top away from either end.");return;}
-            var size=target.Extents;
+            var size=target.Extents;float half=size[axis]*.5f;
+            float split=target.transform.InverseTransformPoint(worldPoint)[axis];
+            float al=half+split,bl=half-split;
+            if(!float.IsFinite(split) || al<=MinimumTimberCut(target) || bl<=MinimumTimberCut(target))
+            {Tell("Move the blade away from the edge.");return;}
+            float av=-bl*.5f,bv=al*.5f;
+            var sizeA=size;var sizeB=size;sizeA[axis]=al;sizeB[axis]=bl;
+            var offsetA=Vector3.zero;offsetA[axis]=av-.004f;
+            var offsetB=Vector3.zero;offsetB[axis]=bv+.004f;
             var r=target.transform.rotation;
-            var a=Spawn(target.Stock,new(al,size.y,size.z),target.transform.TransformPoint(new(av-.004f,0,0)),r);
-            var b=Spawn(target.Stock,new(bl,size.y,size.z),target.transform.TransformPoint(new(bv+.004f,0,0)),r);
+            var a=Spawn(target.Stock,sizeA,target.transform.TransformPoint(offsetA),r);
+            var b=Spawn(target.Stock,sizeB,target.transform.TransformPoint(offsetB),r);
             a.WasCut=b.WasCut=true;
             a.InspectionLabel+="   /   cut";b.InspectionLabel+="   /   cut";
             foreach(var m in target.Marks)
             {
-                bool isLeft=m.x<x;
-                AddMark(isLeft?a:b,new(m.x-(isLeft?av:bv),m.y,m.z));
+                bool isLeft=m[axis]<split;var shifted=m;shifted[axis]-=isLeft?av:bv;
+                AddMark(isLeft?a:b,shifted);
             }
             foreach(var mark in target.FastenerTargets){
-                bool isLeft=mark.x<x;var piece=isLeft?a:b;
-                piece.FastenerTargets.Add(new Vector3(mark.x-(isLeft?av:bv),mark.y,mark.z));
+                bool isLeft=mark[axis]<split;var piece=isLeft?a:b;
+                var shifted=mark;shifted[axis]-=isLeft?av:bv;piece.FastenerTargets.Add(shifted);
             }
-            TransferCutPaint(target,a,b,x,av,bv);
-            TransferCutIncisions(target,a,b,av,bv);
-            a.Body.linearVelocity=target.Body.linearVelocity;b.Body.linearVelocity=target.Body.linearVelocity;
+            TransferCutPaint(target,a,b,split,av,bv,axis);
+            TransferCutIncisions(target,a,b,av,bv,axis);
+            a.Body.linearVelocity=Vector3.ClampMagnitude(target.Body.linearVelocity,3f);
+            b.Body.linearVelocity=a.Body.linearVelocity;
+            if(snapped){
+                AddSnapSplinters(a,axis,1);AddSnapSplinters(b,axis,-1);
+                var separation=r*AxisVector(axis)*.18f;
+                a.Body.linearVelocity-=separation;b.Body.linearVelocity+=separation;
+            }
+            timberKerfs.Remove(target);
             target.gameObject.SetActive(false);pieces.Remove(target);Destroy(target.gameObject);
-            Tell(target.Stock==StockKind.Drywall?"Plasterboard snapped into two pieces.":"Timber cut into two pieces.");Step("Cut");Feedback(.38f);
+            Step("Cut");Feedback(.38f);
+        }
+        void AddSnapSplinters(SiteObject piece,int axis,int sign)
+        {
+            var h=piece.Extents*.5f;
+            for(int i=0;i<5;i++){
+                // Short, non-colliding shards sit proud of a snapped face.
+                var at=Vector3.zero;at[axis]=sign*h[axis];
+                int along=axis==0?2:0;
+                at[along]=(i-2)*h[along]*.36f;
+                at.y=(i%2==0?.55f:-.42f)*h.y;
+                var size=Vector3.one*.006f;size[axis]=Mathf.Min(.024f,h[axis]*.52f)*(1+i%3*.3f);
+                size.y=Mathf.Min(h.y*.5f,.013f);
+                var chip=Box("Broken grain",at,size,wood,piece.transform,false);
+                var c=chip.GetComponent<Collider>();if(c)c.enabled=false;
+                chip.transform.localRotation=Quaternion.Euler((i-2)*7,sign*(i-2)*12,(i-2)*9);
+            }
         }
         SiteObject pencilStrokeBoard;
         readonly List<Vector3> pencilStroke=new();
@@ -717,12 +889,25 @@ namespace Freezer.Foundation
         bool TryGrabSeatedFastener(Transform hand,ref SiteObject slot)
         {
             if(CrewGuest || !hand)return false;
-            SiteObject best=null;float nearest=.066f*.066f;
+            SiteObject best=null;float nearest=.078f*.078f;
             foreach(var seat in placedNails.Values){
                 if(!seat.Nail || !CanGrab(seat.Nail))continue;
                 var head=FastenerHead(seat);
                 float d=(head-hand.position).sqrMagnitude;
                 if(d<nearest){nearest=d;best=seat.Nail;}
+            }
+            // A loose nail resting against timber competes with a much larger collider.
+            // Give the fastener priority only inside its close pinch zone.
+            float looseReach=Mathf.Min(nearest,.048f*.048f);
+            foreach(var item in pieces){
+                if(!item || (item.Stock!=StockKind.Nail && item.Stock!=StockKind.Screw) ||
+                   placedNails.ContainsKey(item.Id) || item==carriedScrew || !CanGrab(item))continue;
+                var near=hand.position-item.transform.position;
+                if(near.sqrMagnitude>.12f*.12f)continue;
+                var axis=item.transform.up;
+                var onShank=item.transform.position+axis*Mathf.Clamp(Vector3.Dot(near,axis),-item.Extents.y*.5f,item.Extents.y*.5f);
+                float d=(onShank-hand.position).sqrMagnitude;
+                if(d<looseReach){looseReach=d;best=item;}
             }
             if(!best)return TryGrabMountedScrew(hand,ref slot);
             Take(best,ref slot);return true;
@@ -898,19 +1083,18 @@ namespace Freezer.Foundation
                 var backing=NailBacking(nail);if(backing && item==backing)continue;
                 nail.Strikes++;UpdatePlacedNailPose(nail);crewRevision++;
                 nextHammerStrike=Time.unscaledTime+.15f;PlayHammerImpact(target);Feedback(.30f);
-                if(nail.Strikes==3){CompleteFastener(nail,backing,"Nail driven.");RecordWorkshopPractice("hammer");}
+                if(nail.Strikes==3){CompleteFastener(nail,backing);RecordWorkshopPractice("hammer");}
                 return;
             }
         }
-        void CompleteFastener(PlacedNail fastener,SiteObject backing,string message)
+        void CompleteFastener(PlacedNail fastener,SiteObject backing)
         {
             fastener.ExplicitBacking=true;
             if(backing && (joints.Count<2000 || joints.Any(j=>SameFastenerPair(j,fastener.Board,backing)))){
                 fastener.Backing=backing;
                 if(fastener.Board.Stock==StockKind.AngleBracket)CommitBracketAid(fastener.Board,backing);
                 EnsureFastenerJoint(fastener.Board,backing);
-                Tell("Pieces fastened together.");
-            }else{fastener.Backing=null;Tell(message);}
+            }else fastener.Backing=null;
         }
         SiteObject AttachedFastenerBacking(PlacedNail fastener)=>
             fastener.ExplicitBacking?fastener.Backing:NailBacking(fastener);
@@ -955,7 +1139,7 @@ namespace Freezer.Foundation
             target.transform.position+=axis*.065f;
             target.Body.detectCollisions=true;target.Body.isKinematic=false;
             target.Body.linearVelocity=axis*.25f;
-            crewRevision++;Feedback(.29f);Tell("Nail pulled out.");
+            crewRevision++;Feedback(.29f);
         }
         void RemoveLastFastenerJoint(PlacedNail removed,SiteObject backing)
         {
@@ -1050,12 +1234,12 @@ namespace Freezer.Foundation
                     loose.Body.linearVelocity=axis*.12f;
                     if(screw.Board.Stock==StockKind.AngleBracket)TryParkBracketPlacement(screw.Board);
                     lastMagnetScrew=loose;noMagnetUntil=Time.unscaledTime+.65f;
-                    Feedback(.26f);Tell("Screw backed out.");
+                    Feedback(.26f);
                 }
                 return;
             }
             if(screw.DriveProgress>=1){
-                screw.Strikes=3;CompleteFastener(screw,backing,"Screw driven.");Feedback(.35f);
+                screw.Strikes=3;CompleteFastener(screw,backing);Feedback(.35f);
                 RecordWorkshopPractice(manualDriver && manualScrew==screw?"screwdriver":"drill");
             }
         }
@@ -1100,7 +1284,7 @@ namespace Freezer.Foundation
             weldA=weldB=null;weldContactSeconds=0;
             if(weldContactGlow)weldContactGlow.SetActive(false);StopWeldArc();
         }
-        bool WeldableSteel(SiteObject o)=>o && !o.IsTool && IsSteelStock(o.Stock) && o.gameObject.activeInHierarchy && !TouchesUncured(o);
+        bool WeldableSteel(SiteObject o)=>o && !o.IsTool && GrindableWorkshopStock(o.Stock) && o.gameObject.activeInHierarchy && !TouchesUncured(o);
         void UpdatePhysicalWeld(SiteObject tool,bool powered,float dt)
         {
             if(CrewGuest || !powered || !tool || !tool.IsTool || tool.Tool!=ToolKind.Welder ||
@@ -1152,7 +1336,7 @@ namespace Freezer.Foundation
             }
             if(weldContactSeconds<.72f)return;
             Link(first,second);DrawWeldSeam(first,second,seam);
-            ResetWeldContact();Feedback(.44f);Tell("Steel joined.");RecordWorkshopPractice("weld");
+            ResetWeldContact();Feedback(.44f);RecordWorkshopPractice("weld");
         }
         void JoinNear(SiteObject a)
         {
@@ -1172,13 +1356,16 @@ namespace Freezer.Foundation
             if(!best){Tell("Move another matching piece beside this one first.");return;}
             if(TouchesUncured(best)){Tell("Wait for the footing to cure before fastening stock here.");return;}
             Link(a,best);Feedback(.45f);
-            Tell(a.Stock==StockKind.Steel?"Steel joined.":a.Stock==StockKind.Brick?"Brick joint placed.":"Timber fastened.");
             if(a.Stock==StockKind.Timber)Step("Join");
         }
         void Link(SiteObject a,SiteObject b)
         {
+            StabilizeAssemblyBody(a.Body);StabilizeAssemblyBody(b.Body);
             var j=a.gameObject.AddComponent<FixedJoint>();j.connectedBody=b.Body;
             j.breakForce=float.PositiveInfinity;j.breakTorque=float.PositiveInfinity;
+            // Do not use PhysX preprocessing to amplify contradictory constraints
+            // in dense fastener loops; all pieces are already at their authored pose.
+            j.enablePreprocessing=false;
             crewRevision++;j.enableCollision=false;joints.Add(new JointData{A=a.Id,B=b.Id});
         }
         WorldData CaptureWorkshop()
@@ -1190,10 +1377,14 @@ namespace Freezer.Foundation
             w.Nails=placedNails.Values.Select(n=>new NailData{NailId=n.Nail.Id,BoardId=n.Board.Id,LocalPoint=n.LocalPoint,LocalNormal=n.LocalNormal,LocalDriveAxis=n.LocalDriveAxis,Strikes=n.Strikes,DriveProgress=n.DriveProgress,ExplicitBacking=n.ExplicitBacking,BackingId=n.Backing?n.Backing.Id:null}).ToList();
             w.Pieces=pieces.Select(x=>new PieceData
             {
-                Id=x.Id,WasCut=x.WasCut,SupplyUnits=x.SupplyUnits,MortarUnits=x.MortarUnits,WheelbarrowSoil=WheelbarrowSoilForSave(x),WheelbarrowGravel=WheelbarrowGravelForSave(x),WorkshopMachineSoil=WorkshopMachineSoilForSave(x),DrywallScored=x.DrywallScored,DrywallScoreX=x.DrywallScoreX,Stock=x.Stock,Position=x.transform.position,Size=x.Extents,Rotation=x.transform.rotation,Marks=new(x.Marks),FastenerTargets=new(x.FastenerTargets),PaintColour=x.PaintColour,Paint=x.Paint.Count==0?null:new(x.Paint),Incisions=x.Incisions.Count==0?null:new(x.Incisions)
+                Id=x.Id,WasCut=x.WasCut,CutFootprint=x.CutFootprint,SupplyUnits=x.SupplyUnits,BucketSoil=x.BucketSoil,MortarUnits=x.MortarUnits,WheelbarrowSoil=WheelbarrowSoilForSave(x),WheelbarrowGravel=WheelbarrowGravelForSave(x),WorkshopMachineSoil=WorkshopMachineSoilForSave(x),DrywallScored=x.DrywallScored,DrywallScoreX=x.DrywallScoreX,Stock=x.Stock,Position=x.transform.position,Size=x.Extents,Rotation=x.transform.rotation,Marks=new(x.Marks),FastenerTargets=new(x.FastenerTargets),PaintColour=x.PaintColour,Paint=x.Paint.Count==0?null:new(x.Paint),Incisions=x.Incisions.Count==0?null:new(x.Incisions)
             }).ToList();
+            if(w.Pieces.Any(NeedsCurrentWorkshopSchema))w.Schema=3;
             return w;
         }
+        static bool NeedsCurrentWorkshopSchema(PieceData piece)=>piece!=null &&
+            (HasCutFootprint(piece.CutFootprint) || piece.Stock is StockKind.MaterialBucket or StockKind.DirtPatch or StockKind.SandPatch
+             or StockKind.WaterPatch or StockKind.TrafficCone or StockKind.StreetBarrier or StockKind.Scaffold);
         // Keep the serialized enum values stable. Old worlds keep their unrelated stock,
         // fasteners, joints and terrain; remove retired gameplay only in the loaded copy.
         static void RemoveRetiredWorkshopItems(WorldData world)
@@ -1214,8 +1405,8 @@ namespace Freezer.Foundation
         static void ValidateWorkshop(WorldData w)
         {
             if(w?.Shutter!=null && (!float.IsFinite(w.Shutter.Travel) || w.Shutter.Travel<0 || w.Shutter.Travel>1))throw new InvalidDataException("Invalid shutter position");
-            if(w==null||(w.Schema!=1 && w.Schema!=2)||w.SignedOrders<0||w.SignedOrders>Orders.Length||w.TutorialStepPlusOne<0||w.TutorialStepPlusOne>8||w.Pieces==null||w.Excavations==null||w.Joints==null||
-                w.Pieces.Count>400||w.Pieces.Sum(p=>p?.Paint?.Count??0)>MaxWorldPaintTiles||w.Pieces.Sum(p=>p?.Incisions?.Count??0)>MaxWorldIncisions||w.Excavations.Count>MaxEarthworkRecords||w.Joints.Count>2000||!ValidEarthwork(w)||
+            if(w==null||w.Schema<1||w.Schema>3||w.SignedOrders<0||w.SignedOrders>Orders.Length||w.TutorialStepPlusOne<0||w.TutorialStepPlusOne>8||w.Pieces==null||w.Excavations==null||w.Joints==null||
+                (w.Schema<3 && w.Pieces.Any(NeedsCurrentWorkshopSchema))||w.Pieces.Count>400||w.Pieces.Sum(p=>p?.Paint?.Count??0)>MaxWorldPaintTiles||w.Pieces.Sum(p=>p?.Incisions?.Count??0)>MaxWorldIncisions||w.Excavations.Count>MaxEarthworkRecords||w.Joints.Count>2000||!ValidEarthwork(w)||
                 w.Pieces.Any(p=>p==null||string.IsNullOrEmpty(p.Id)||!Enum.IsDefined(typeof(StockKind),p.Stock)||!Finite(p.Size)||!Finite(p.Position)||
                 (p.Stock==StockKind.CementBag && (p.SupplyUnits<0 || p.SupplyUnits>1 || !Resources.Load<GameObject>("WorkshopModels/cement_bag/Mesh")))||
                 (p.Stock==StockKind.WaterCan && (p.SupplyUnits<0 || p.SupplyUnits>4 || !Resources.Load<GameObject>("WorkshopModels/watering_can_metal_01/Mesh")))||
@@ -1224,10 +1415,10 @@ namespace Freezer.Foundation
                 (p.Stock==StockKind.MortarBucket && (p.SupplyUnits<0 || p.SupplyUnits>MortarBucketCapacity || (p.Size-MortarBucketSize).sqrMagnitude>.000001f || !Resources.Load<GameObject>("WorkshopModels/concrete_bucket/Mesh")))||
                 (p.MortarUnits<0 || p.MortarUnits>(p.Stock==StockKind.Brick?3:0))||
                 (p.Stock==StockKind.GravelPatch && (p.SupplyUnits!=0 || (p.Size-GravelPatchSize).sqrMagnitude>.001f*.001f))||
-                !ValidPaintPiece(p)||!ValidCarving(p)||(p.Stock==StockKind.PaintPot && !Resources.Load<GameObject>("WorkshopModels/concrete_bucket/Mesh"))||
+                !ValidPaintPiece(p)||!ValidCarving(p)||!ValidCutFootprint(p)||(p.Stock==StockKind.PaintPot && !Resources.Load<GameObject>("WorkshopModels/concrete_bucket/Mesh"))||
                 (p.Stock==StockKind.AngleBracket && (p.SupplyUnits!=0 || (p.Size-AngleBracketSize).sqrMagnitude>1e-6f))||
                 (p.Stock==StockKind.SheetSteel && (p.SupplyUnits!=0 || !(ValidSheetSteelSize(p.Size) || ValidCutSheetSteel(p))))||
-                !ValidExpandedStock(p)||!ValidWheelbarrowCargo(p)||!ValidWorkshopMachineCargo(p)||
+                !ValidExpandedStock(p)||!ValidBulkCargo(p)||!ValidWheelbarrowCargo(p)||!ValidWorkshopMachineCargo(p)||
                 (p.Stock==StockKind.SurveyStake && (p.SupplyUnits!=0 || (p.Size-StakeSize).sqrMagnitude>.001f*.001f || !InSite(p.Position) || !OutdoorDigCentre(p.Position) || Quaternion.Angle(p.Rotation,Quaternion.identity)>.5f))||
                 ((p.Stock==StockKind.Nail || p.Stock==StockKind.Screw) && !ValidLooseFastenerSize(p.Stock,p.Size))||
                 (p.DrywallScored && (p.Stock!=StockKind.Drywall || !float.IsFinite(p.DrywallScoreX) || Mathf.Abs(p.DrywallScoreX)>=p.Size.x*.5f-.075f))||
@@ -1256,7 +1447,7 @@ namespace Freezer.Foundation
                          !w.Joints.Any(j=>j!=null && ((j.A==n.BoardId && j.B==n.BackingId) || (j.B==n.BoardId && j.A==n.BackingId))))))throw new InvalidDataException("Invalid nail attachment.");
                 }
             }
-            if(w.Pieces.Count(p=>p.Stock==StockKind.WaterCan)>4 || w.Pieces.Count(p=>p.Stock==StockKind.AggregateBucket)>4)
+            if(w.Pieces.Count(p=>p.Stock==StockKind.WaterCan)>4 || w.Pieces.Count(p=>IsCargoBucket(p.Stock))>SoilBucketLimit)
                 throw new InvalidDataException("Too many physical ingredient containers.");
             if(!ValidWorkshopHinges(w))throw new InvalidDataException("Invalid hinge attachment.");
             ValidateConcrete(w);ValidateSurvey(w);
@@ -1284,13 +1475,13 @@ namespace Freezer.Foundation
             var map=new Dictionary<string,SiteObject>();
             foreach(var p in w.Pieces)
             {
-                var o=Spawn(p.Stock,p.Size,p.Position,p.Rotation,p.Id);map.Add(p.Id,o);o.SupplyUnits=p.SupplyUnits;o.MortarUnits=p.MortarUnits;RefreshMortarBucket(o);RefreshBrickMortar(o);RefreshAggregateFill(o);RestoreWheelbarrowCargo(o,p);RestoreWorkshopMachineCargo(o,p);o.PaintColour=p.PaintColour;RefreshPaintPot(o);RestorePaint(o,p.Paint);RestoreIncisions(o,p.Incisions);o.WasCut=p.WasCut;if(p.DrywallScored)SetDrywallScore(o,p.DrywallScoreX);if(o.WasCut)o.InspectionLabel+="   /   cut";
+                var o=Spawn(p.Stock,p.Size,p.Position,p.Rotation,p.Id);ApplyCutFootprint(o,p.CutFootprint);map.Add(p.Id,o);o.SupplyUnits=p.SupplyUnits;o.BucketSoil=p.BucketSoil;o.MortarUnits=p.MortarUnits;RefreshMortarBucket(o);RefreshBrickMortar(o);RefreshAggregateFill(o);RestoreWheelbarrowCargo(o,p);RestoreWorkshopMachineCargo(o,p);o.PaintColour=p.PaintColour;RefreshPaintPot(o);RestorePaint(o,p.Paint);RestoreIncisions(o,p.Incisions);o.WasCut=p.WasCut;if(p.DrywallScored)SetDrywallScore(o,p.DrywallScoreX);if(o.WasCut)o.InspectionLabel+="   /   cut";
                 foreach(var m in p.Marks)AddMark(o,m);
                 if(p.FastenerTargets!=null)o.FastenerTargets.AddRange(p.FastenerTargets);
             }
             foreach(var j in w.Joints)if(map.TryGetValue(j.A,out var a)&&map.TryGetValue(j.B,out var b)&&a!=b){
                 Link(a,b);
-                if(j.HasWeld && IsSteelStock(a.Stock) && IsSteelStock(b.Stock)){
+                if(j.HasWeld && GrindableWorkshopStock(a.Stock) && GrindableWorkshopStock(b.Stock)){
                     var restored=joints[joints.Count-1];
                     restored.HasWeld=true;restored.WeldPoint=j.WeldPoint;restored.WeldAlong=j.WeldAlong;
                     RestoreWeldSeam(restored,a);

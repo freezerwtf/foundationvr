@@ -60,6 +60,28 @@ namespace Freezer.Foundation
             Drive(3,wall);
             Check(joints.Count==2 && TryCollectAssembly(bracket,out var twoLegs) &&
                 twoLegs.Contains(floor) && twoLegs.Contains(wall),"Driving both legs failed to form one carryable assembly.");
+            // Unfastened small hardware under the hand wins over its much larger piece of wood.
+            var loose=Spawn(StockKind.Nail,NailStockSize(0),floor.transform.position+new Vector3(.19f,.060f,0),Quaternion.identity);
+            var hand=new GameObject("Temporary fastener smoke hand");
+            try{
+                hand.transform.position=loose.transform.position+Vector3.up*.012f;
+                Check(TryGrabSeatedFastener(hand.transform,ref held) && held==loose,
+                      "Pinching loose hardware selected the surrounding wood instead.");
+                Release(ref held);
+            }finally{Destroy(hand);}
+            Vector3 localWall=floor.transform.InverseTransformPoint(wall.transform.position);
+            Vector3 localBracket=floor.transform.InverseTransformPoint(bracket.transform.position);
+            Take(floor,ref held);
+            floor.transform.SetPositionAndRotation(new Vector3(0,.07f,4),Quaternion.Euler(0,31,0));
+            UpdateAssemblyCarry(floor);
+            Check(Vector3.Distance(localWall,floor.transform.InverseTransformPoint(wall.transform.position))<.0005f &&
+                  Vector3.Distance(localBracket,floor.transform.InverseTransformPoint(bracket.transform.position))<.0005f,
+                  "Holding and turning one plank failed to move its assembly rigidly.");
+            Release(ref held);
+            Check(floor.transform.position.y>.12f && !floor.Body.isKinematic && !wall.Body.isKinematic && !bracket.Body.isKinematic &&
+                  Vector3.Distance(localWall,floor.transform.InverseTransformPoint(wall.transform.position))<.0005f &&
+                  Vector3.Distance(localBracket,floor.transform.InverseTransformPoint(bracket.transform.position))<.0005f,
+                  "Release intersecting a floor did not recover the entire assembly as one unit.");
             var saved=CaptureWorkshop();
             ValidateWorkshop(saved);
             saved.Nails.RemoveAll(n=>n.NailId==initialScrew);

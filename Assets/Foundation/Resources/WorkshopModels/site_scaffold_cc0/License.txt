@@ -1,0 +1,5 @@
+“Generic frame scaffold bay, 1 lift” by CadCraft, CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://getcadcraft.com/library/item/generic-frame-scaffold-bay-1-lift
+https://getcadcraft.com/library/file/12242/item.json?dl=1
+Source document SHA-256: d1cf6063b792f8d891e73f0fdd54e6dd115ae552ebc34c7112e028cc47e99d55
+Converted to metre-scale Y-up OBJ; grouped by runtime finish.

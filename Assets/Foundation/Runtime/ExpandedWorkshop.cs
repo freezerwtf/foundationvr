@@ -14,13 +14,13 @@ namespace Freezer.Foundation
             26=>3,
             21=>2,
             11=>PaintOptionLabels.Length,
-            2 or 8 or 9 or 15 or 17 or 18 or 22 or WheelbarrowMaterialId or ExcavatorMaterialId or DumpTruckMaterialId=>1,
+            2 or 8 or 9 or 15 or 17 or 18 or 22 or EmptyBucketMaterialId or SandBucketMaterialId or WaterBucketMaterialId or DirtBucketMaterialId or ExcavatorMaterialId or DumpTruckMaterialId or ConeMaterialId or BarrierMaterialId or ScaffoldMaterialId=>1,
             _=>PlusWorkshopStockOptionCount(kind)
         };
         static readonly string[] PaintOptionLabels={"Linen","Workshop green","Oxide red","Slate blue","Charcoal","Safety yellow","Walnut","Ivory"};
         static readonly string[] SpawnLengths={"0.6 m","1.2 m","1.6 m","2.4 m","3.0 m"};
         static string ExpandedSpawnLabel(int kind)=>kind switch{
-            26=>"OSB sheet",19=>"Cinder block",20=>"Steel pipe",21=>"Climbing ladder",22=>"Door hinge",WheelbarrowMaterialId=>"Wheelbarrow",ExcavatorMaterialId=>"Excavator",DumpTruckMaterialId=>"Dump truck",
+            26=>"OSB sheet",19=>"Cinder block",20=>"Steel pipe",21=>"Climbing ladder",22=>"Door hinge",EmptyBucketMaterialId=>"Empty bucket",SandBucketMaterialId=>"Sand bucket",WaterBucketMaterialId=>"Water bucket",DirtBucketMaterialId=>"Dirt bucket",ExcavatorMaterialId=>"Excavator",DumpTruckMaterialId=>"Dump truck",ConeMaterialId=>"Traffic cone",BarrierMaterialId=>"Site barrier",ScaffoldMaterialId=>"Scaffold bay",
             _=>IsPlusWorkshopStock(kind)?PlusWorkshopStockLabel(kind):SpawnMaterialLabels[kind]
         };
         static readonly string[] SpawnMaterialLabels={"Timber board","Steel bar","Brick","Plasterboard","","Nail","","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster","Plywood sheet","Mortar pail","90\u00b0 angle bracket"};
@@ -49,6 +49,7 @@ namespace Freezer.Foundation
         };
         static bool ValidExpandedStock(PieceData p)
         {
+            if(SitePropModel(p.Stock)!=null)return p.SupplyUnits==0 && (p.Size-SitePropSize(p.Stock)).sqrMagnitude<1e-6f && SitePropLoaded(p.Stock);
             if(p.Stock==StockKind.OSB){
                 if(p.SupplyUnits!=0)return false;
                 for(int i=0;i<3;i++){
@@ -77,6 +78,7 @@ namespace Freezer.Foundation
         bool BuildExpandedStock(Transform root,StockKind stock,Vector3 size,bool collision)
         {
             switch(stock){
+                case StockKind.TrafficCone:case StockKind.StreetBarrier:case StockKind.Scaffold:return BuildSiteProp(root,stock,size,collision);
                 case StockKind.Wheelbarrow:return BuildWheelbarrow(root,size,collision);
                 case StockKind.Excavator:case StockKind.DumpTruck:return BuildWorkshopVehicle(root,stock,size,collision);
                 case StockKind.CinderBlock:
@@ -98,15 +100,7 @@ namespace Freezer.Foundation
                     var barrel=new GameObject("Pin barrel");barrel.transform.SetParent(root,false);barrel.transform.localRotation=Quaternion.Euler(0,0,90);
                     ExpandedTube(barrel.transform,"Pin",size.y,.007f,.002f,steel,collision);
                     return true;
-                case StockKind.Ladder:
-                    if(!PlaceImported("ladder_sectioned_01",root,Vector3.zero,size,Quaternion.identity,out _,true))return false;
-                    if(collision){
-                        float rail=size.x*.071f;const int steps=9;
-                        ExpandedCollider(root,new(-(size.x-rail)*.5f,0,0),new(rail,size.y,size.z));
-                        ExpandedCollider(root,new((size.x-rail)*.5f,0,0),new(rail,size.y,size.z));
-                        for(int i=0;i<steps;i++)ExpandedCollider(root,new(0,LadderRungY(size.y,i),0),new(size.x,.035f,size.z*.48f));
-                    }
-                    return true;
+                case StockKind.Ladder:return BuildSectionedLadder(root,size,collision);
                 default:return false;
             }
         }

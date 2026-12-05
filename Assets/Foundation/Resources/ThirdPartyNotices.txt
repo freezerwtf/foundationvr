@@ -11,3 +11,11 @@ Concrete Block Wall 03 by Charlotte Baglioni, Poly Haven
 https://polyhaven.com/a/concrete_block_wall_03
 CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 The albedo has been adapted to depict painted garage blockwork. The original relief normal map is retained.
+Poly Haven Sand 01 (Rob Tuytel), diffuse and normal textures, CC0: https://polyhaven.com/a/sand_01
+
+
+Construction props adapted from CadCraft, CC0 1.0:
+https://getcadcraft.com/library/item/generic-apron-safety-cone-28-in-tall
+https://getcadcraft.com/library/item/generic-site-pedestrian-barrier-6-5-ft
+https://getcadcraft.com/library/item/generic-frame-scaffold-bay-1-lift
+Foundation scales these meshes for in-game placement and supplies its own colliders.

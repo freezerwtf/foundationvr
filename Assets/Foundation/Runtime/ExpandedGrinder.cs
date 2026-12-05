@@ -9,6 +9,7 @@ namespace Freezer.Foundation
         SiteObject grinderWorkpiece;
         Vector3 grinderLast,grinderSurfaceLocal;
         float grinderContactSeconds,grinderNextSpark,grinderNextFeedback;
+        Vector2 grinderCutPlane;
         ParticleSystem grinderSparks;
         Material grinderDiscMaterial,grinderScuffMaterial;
         Mesh grinderScuffMesh,grinderIndexMesh;
@@ -22,8 +23,9 @@ namespace Freezer.Foundation
         Vector3 grinderLastScuff;
         int grinderScuffIndex;
         float grinderNextScuff;
-        static bool ValidCutSheetSteel(PieceData p)=>p.WasCut && p.Size.x>=.089f && p.Size.x<3.001f &&
-            Mathf.Abs(p.Size.y-SheetSteelThickness)<.001f && p.Size.z>=.449f && p.Size.z<=1.501f;
+        static bool ValidCutSheetSteel(PieceData p)=>p.WasCut && p.Size.x<3.001f && p.Size.z<=1.501f &&
+            Mathf.Abs(p.Size.y-SheetSteelThickness)<.001f &&
+            (HasCutFootprint(p.CutFootprint)?ValidCutFootprint(p):p.Size.x>=.089f && p.Size.z>=.089f);
         static bool GrindableWorkshopStock(StockKind stock)=>stock==StockKind.Steel || stock==StockKind.SheetSteel || stock==StockKind.MetalPipe;
         void ConfigureExpandedGrinder(SiteObject tool,Bounds fit)
         {
@@ -83,32 +85,58 @@ namespace Freezer.Foundation
             }
             var surfaceLocal=piece.transform.InverseTransformPoint(surface);
             AddGrinderScuff(piece,surface,position-surface,disc.forward);
-            // Surface grinding works in any orientation; stock splitting requires a transverse, safe cut.
-            if(piece==held || piece==leftHeld || Mathf.Abs(surfaceLocal.x)>piece.Extents.x*.5f-.09f ||
-               Mathf.Abs(Vector3.Dot(piece.transform.right,disc.up))<.55f ||
-               HasWorkshopHinge(piece) || joints.Any(j=>j.A==piece.Id || j.B==piece.Id) ||
-               placedNails.Values.Any(n=>n.Board==piece || n.Backing==piece)){
+            var localNormal=piece.transform.InverseTransformDirection(disc.up);
+            var normal=Xz(localNormal);
+            if(normal.sqrMagnitude<.25f || piece==held || piece==leftHeld || !CanSplitStock(piece)){
                 grinderWorkpiece=null;grinderContactSeconds=0;return;
             }
-            if(grinderWorkpiece!=piece || Mathf.Abs(grinderSurfaceLocal.x-surfaceLocal.x)>.035f || (grinderLast-position).sqrMagnitude>.16f*.16f){
-                grinderWorkpiece=piece;grinderContactSeconds=0;grinderSurfaceLocal=surfaceLocal;
+            normal.Normalize();
+            if(normal.x<-.00001f || (Mathf.Abs(normal.x)<=.00001f && normal.y<0))normal=-normal;
+            // Round profiles preserve their hollow transverse cross-section. Flat and solid
+            // steel use a real oblique outline through the thickness when angled.
+            if(piece.Stock==StockKind.MetalPipe){
+                if(Mathf.Abs(normal.x)<.50f){grinderWorkpiece=null;grinderContactSeconds=0;return;}
+                normal=Vector2.right;
             }
-            grinderLast=position;grinderContactSeconds+=Mathf.Min(dt,.04f);
-            if(grinderContactSeconds<Mathf.Lerp(.34f,.84f,Mathf.Clamp01(piece.Extents.y/.08f)))return;
+            if(grinderWorkpiece==piece && Vector2.Dot(normal,grinderCutPlane)<0)normal=-normal;
+            if(grinderWorkpiece==piece && Vector2.Dot(normal,grinderCutPlane)>.98f)normal=grinderCutPlane;
+            int axis=Mathf.Abs(normal.y)>Mathf.Abs(normal.x)?2:0;
+            bool prism=piece.Stock!=StockKind.MetalPipe &&
+                (HasCutFootprint(piece.CutFootprint) || Mathf.Abs(normal.x*normal.y)>.001f);
+            if(!prism && Mathf.Abs(surfaceLocal[axis])>=piece.Extents[axis]*.5f-.09f){
+                grinderWorkpiece=null;grinderContactSeconds=0;return;
+            }
+            if(grinderWorkpiece!=piece || Vector2.Dot(normal,grinderCutPlane)<.98f ||
+               Mathf.Abs(Vector2.Dot(normal,Xz(grinderSurfaceLocal-surfaceLocal)))>.045f ||
+               (grinderLast-position).sqrMagnitude>.16f*.16f){
+                grinderWorkpiece=piece;grinderContactSeconds=0;grinderSurfaceLocal=surfaceLocal;grinderCutPlane=normal;
+            }
+            float motion=Mathf.Clamp((grinderLast-position).magnitude,0,.03f);
+            grinderLast=position;grinderContactSeconds+=Mathf.Min(dt,.04f)*(1f+motion*18f);
+            if(grinderContactSeconds<Mathf.Lerp(.53f,1.18f,Mathf.Clamp01(piece.Extents.y/.08f)))return;
             grinderWorkpiece=null;grinderContactSeconds=0;
-            if(pieces.Count>=400){Tell("Clear a space before cutting more stock.");return;}
-            var size=piece.Extents;float cut=grinderSurfaceLocal.x;
-            float a=cut+size.x*.5f,b=size.x-a;
+            if(prism){
+                if(TryCutStockPrism(piece,normal,Vector2.Dot(normal,Xz(grinderSurfaceLocal)))){
+                    EmitExpandedGrinderSparks(surface,disc.forward);Feedback(.24f);RecordWorkshopPractice("grinder");
+                }
+                return;
+            }
+            var size=piece.Extents;float cut=grinderSurfaceLocal[axis];
+            float a=cut+size[axis]*.5f,b=size[axis]-a;
             if(a<.09f || b<.09f)return;
-            var sa=new Vector3(a,size.y,size.z);var sb=new Vector3(b,size.y,size.z);
-            var pa=piece.transform.TransformPoint(new Vector3(-b*.5f-.003f,0,0));
-            var pb=piece.transform.TransformPoint(new Vector3(a*.5f+.003f,0,0));
+            var sa=size;var sb=size;sa[axis]=a;sb[axis]=b;
+            var offsetA=Vector3.zero;var offsetB=Vector3.zero;
+            offsetA[axis]=-b*.5f-.003f;offsetB[axis]=a*.5f+.003f;
+            var pa=piece.transform.TransformPoint(offsetA);var pb=piece.transform.TransformPoint(offsetB);
             var orientation=piece.transform.rotation;var stock=piece.Stock;
-            pieces.Remove(piece);piece.gameObject.SetActive(false);Destroy(piece.gameObject);
+            var velocity=Vector3.ClampMagnitude(piece.Body.linearVelocity,2f);
             var first=Spawn(stock,sa,pa,orientation);var second=Spawn(stock,sb,pb,orientation);
-            first.WasCut=second.WasCut=true;first.Body.AddForce(-(orientation*Vector3.right)*.05f,ForceMode.Impulse);
-            second.Body.AddForce(orientation*Vector3.right*.05f,ForceMode.Impulse);
-            EmitExpandedGrinderSparks(surface,disc.forward);Feedback(.24f);Tell("Metal cut.");RecordWorkshopPractice("grinder");
+            TransferCutPaint(piece,first,second,cut,-b*.5f,a*.5f,axis);
+            first.WasCut=second.WasCut=true;
+            var separation=orientation*AxisVector(axis)*.035f;
+            first.Body.linearVelocity=velocity-separation;second.Body.linearVelocity=velocity+separation;
+            pieces.Remove(piece);piece.gameObject.SetActive(false);Destroy(piece.gameObject);
+            EmitExpandedGrinderSparks(surface,disc.forward);Feedback(.24f);RecordWorkshopPractice("grinder");
         }
         void AddGrinderDiscIndices(Transform disc)
         {
