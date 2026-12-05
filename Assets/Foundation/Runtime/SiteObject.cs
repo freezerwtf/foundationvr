@@ -49,7 +49,7 @@ namespace Freezer.Foundation
     [Serializable] public sealed class WorldData
     {
         public int Schema = 2;
-        public string DisplayName, SaveIdentity;
+        public string DisplayName, SaveIdentity, MultiplayerWorldId;
         public ConcreteData Concrete;
         public MixerPoseData Mixer;
         public int SignedOrders, TutorialStepPlusOne;

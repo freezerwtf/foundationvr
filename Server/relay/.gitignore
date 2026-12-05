@@ -1,5 +1,7 @@
 node_modules/
 profiles.private.json
 profiles.private.json.*.tmp
+world-invites.private.json
+world-invites.private.json.*.tmp
 *.local.env
 *.log

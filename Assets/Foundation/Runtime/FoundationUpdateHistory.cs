@@ -21,7 +21,8 @@ namespace Freezer.Foundation
 
         // Match recorded builds. An internal build is not a public or private-beta release.
         static readonly HistoryRelease[] FoundationHistory={
-            new("0.10.0","", "Ladders, hinges, cinder blocks, metal pipes, measuring tape, angle grinder, more stock sizes, illustrated tutorial, bug reports, Update Logs, a new app icon and 13 spatial sound effects.",
+            new("0.10.1","", "", "Automatic join-code expiry and rotation.", "Six-character codes stay with a saved world unless the host regenerates them.", "Clearer feedback when the host is offline."),
+            new("0.10.0","Internal build", "Ladders, hinges, cinder blocks, metal pipes, measuring tape, angle grinder, more stock sizes, illustrated tutorial, bug reports, Update Logs, a new app icon and 13 spatial sound effects.",
                 "The old Shift Book link and in-game Join option.",
                 "Stationary start and height menus, compact pause with version, automatic six-character room codes, unique profiles, whole-brick mortar and smaller shovel scoops.",
                 "Drill reverse, retractable knife, corrected grip orientations, tool contacts and recovery, support over holes, burying, stacking and welding feedback."),

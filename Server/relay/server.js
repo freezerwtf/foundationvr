@@ -6,6 +6,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const { createProfiles } = require('./profiles');
 const { createBugReportHandler } = require('./bug-reports');
 const path = require('node:path');
+const fs = require('node:fs');
 const VERSION = 1;
 const PROFILE_VERSION = 2;
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -19,12 +20,11 @@ function shortCode() {
 const MAX_FRAME = 8_000_000;
 const CODE_TTL = 15 * 60_000;
 const RESUME_TTL = 5 * 60_000;
-const rooms = new Map();
-const invitations = new Map();
+
 const token = () => crypto.randomBytes(32).toString('base64url');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const code = () => crypto.randomBytes(10).toString('hex').toUpperCase();
-let now = () => Date.now();
+
 function send(socket, value) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
   const message=JSON.stringify(value);
@@ -34,28 +34,61 @@ function send(socket, value) {
 }
 function error(socket, message) { send(socket, { type: 'error', message }); }
 function visibleInvite(room, version) { return { type: 'invite', code: version === PROFILE_VERSION ? room.shortCode : room.code, expiresAt: room.codeExpires }; }
-function makeInvite(room, version) {
-  if (room.code) invitations.delete(digest(room.code));
-  if (room.shortCode) invitations.delete(digest(room.shortCode));
-  do room.code = code(); while (invitations.has(digest(room.code)));
-  do room.shortCode = shortCode(); while (invitations.has(digest(room.shortCode)));
-  invitations.set(digest(room.shortCode), room);
-  room.codeExpires = now() + CODE_TTL;
-  invitations.set(digest(room.code), room);
+function createServer(options = {}) {
+  const now=options.clock || Date.now;
+  const rooms=new Map(), invitations=new Map(), onlineWorlds=new Map();
+  const profileFile = options.profileFile || process.env.FOUNDATION_PROFILE_FILE || (require.main===module ? path.join(process.cwd(),'profiles.private.json') : null);
+  const worldFile = options.worldFile || process.env.FOUNDATION_WORLD_FILE || (profileFile ? path.join(path.dirname(profileFile),'world-invites.private.json') : null);
+  const worldCodes=new Map(), usedCodes=new Set();
+  if(worldFile && fs.existsSync(worldFile)) {
+    const state=JSON.parse(fs.readFileSync(worldFile,'utf8'));
+    if(!Array.isArray(state.worlds) || !Array.isArray(state.used))throw new Error('Invalid world invite database');
+    for(const c of state.used){if(!SHORT_INVITE.test(c) || usedCodes.has(c))throw new Error('Invalid world invite code');usedCodes.add(c);}
+    const current=new Set();
+    for(const [id,c] of state.worlds){if(!/^[a-f0-9]{32}:[a-f0-9]{32}$/.test(id) || worldCodes.has(id) || !usedCodes.has(c) || current.has(c))throw new Error('Invalid world invite record');worldCodes.set(id,c);current.add(c);}
+  }
+  function persistCodes(){
+    if(!worldFile)return;
+    fs.mkdirSync(path.dirname(worldFile),{recursive:true,mode:0o700});
+    const temp=worldFile+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';
+    try{
+      fs.writeFileSync(temp,JSON.stringify({worlds:[...worldCodes],used:[...usedCodes]}),{mode:0o600,flag:'wx'});
+      fs.renameSync(temp,worldFile);
+    }finally{try{fs.unlinkSync(temp);}catch(e){if(e.code!=='ENOENT')throw e;}}
+  }
+function makeInvite(room, version, rotate=false) {
+  if(version===PROFILE_VERSION){
+    const previous=room.worldKey?worldCodes.get(room.worldKey):null;
+    let next=previous;
+    if(!next || rotate){
+      if(room.worldKey && (usedCodes.size>=100000 || (!previous && worldCodes.size>=10000)))throw new Error('World invite storage is full');
+      do next=shortCode(); while(usedCodes.has(next) || invitations.has(digest(next)));
+      if(room.worldKey){
+        worldCodes.set(room.worldKey,next);usedCodes.add(next);
+        try{persistCodes();}catch(e){usedCodes.delete(next);if(previous)worldCodes.set(room.worldKey,previous);else worldCodes.delete(room.worldKey);throw e;}
+      }
+    }
+    if(room.shortCode)invitations.delete(digest(room.shortCode));
+    room.shortCode=next;room.codeExpires=0;
+    invitations.set(digest(next),room);
+  }else{
+    if(room.code)invitations.delete(digest(room.code));
+    do room.code=code(); while(invitations.has(digest(room.code)));
+    room.codeExpires=now()+CODE_TTL;
+    invitations.set(digest(room.code),room);
+  }
   return visibleInvite(room, version);
 }
 function endRoom(room) {
   if (!rooms.delete(room.id)) return;
   invitations.delete(digest(room.code));
   invitations.delete(digest(room.shortCode));
+  if(room.worldKey)onlineWorlds.delete(room.worldKey);
   for (const member of room.members.values()) {
     send(member.socket, { type: 'ended' });
     member.socket?.close(1000, 'Room closed');
   }
 }
-function createServer(options = {}) {
-  if (options.clock) now = options.clock;
-  const profileFile = options.profileFile || process.env.FOUNDATION_PROFILE_FILE || (require.main===module ? path.join(process.cwd(),'profiles.private.json') : null);
   const profiles=createProfiles({file:profileFile,ownerProof:options.ownerProof||process.env.FOUNDATION_OWNER_PROFILE_SHA256,
     clock:()=>now(), verifiedPlusForAccount:options.verifiedPlusForAccount});
   // In production Cloudflare rewrites this header. Never trust it on a directly reachable origin.
@@ -123,26 +156,32 @@ function createServer(options = {}) {
           if (protocol===PROFILE_VERSION && msg.type!=='resume' && !profile) return socket.close(1008,'Player profile required');
           if (msg.type === 'create') {
             if (rooms.size>=128 || (protocol===PROFILE_VERSION && !limit(realIp,'create',40))) return socket.close(1008,'Rooms are full. Try again later.');
+            if(profile && msg.worldId!=null && (typeof msg.worldId!=='string' || !/^[a-f0-9]{32}$/.test(msg.worldId)))return socket.close(1008,'Invalid world identity');
+            const worldKey=profile && msg.worldId ? profile.accountId+':'+msg.worldId : null;
+            const existing=worldKey && onlineWorlds.get(worldKey);
+            if(existing && existing.members.get(existing.owner)?.socket?.readyState===WebSocket.OPEN){error(socket,'This world is already hosted. Close it on your other device first.');return socket.close(1008);}
+            if(existing)endRoom(existing);
             const secret = token();
-            room = { id: token(), members: new Map(), banned: new Set(), owner: digest(secret), expires: 0, code: '', shortCode:'', protocol };
+            room = { id: token(), members: new Map(), banned: new Set(), owner: digest(secret), expires: 0, code: '', shortCode:'', protocol,worldKey };
+            let invite;
+            try{invite=makeInvite(room,protocol);}catch(e){error(socket,'Could not save this world invite. Try again later.');return socket.close(1011);}
             member = { id: room.owner, role: 'admin', socket, expires: 0, generation: 1, profile };
             room.members.set(member.id, member); rooms.set(room.id, room);
-            const invite = makeInvite(room, protocol);
+            if(worldKey)onlineWorlds.set(worldKey,room);
             send(socket, { type: 'created', resume: secret, code: invite.code, expiresAt: invite.expiresAt, ...profiles.publicProfile(profile) });
           } else if (msg.type === 'join') {
             const validCode=typeof msg.code==='string' && (protocol===PROFILE_VERSION ? SHORT_INVITE.test(msg.code) : /^[A-F0-9]{20}$/.test(msg.code));
             if (!validCode) return socket.close(1008, 'Invalid invite');
             if (protocol===PROFILE_VERSION && (!limit(realIp,'join',25) || !limit('global','join',200))) return socket.close(1008, 'Too many join attempts');
             room = invitations.get(digest(msg.code));
-            if (!room || room.protocol!==protocol || room.codeExpires <= now() || !room.members.get(room.owner)?.socket) {
-              if(protocol===PROFILE_VERSION)error(socket,'That join code is invalid or expired.');
+            if (!room || room.protocol!==protocol || (room.codeExpires>0 && room.codeExpires <= now()) || room.members.get(room.owner)?.socket?.readyState!==WebSocket.OPEN) {
+              if(protocol===PROFILE_VERSION)error(socket,'No online world matches that code. Check the code and ask the host to open their world.');
               return socket.close(1008, 'Invite unavailable');
             }
             if (profile && room.banned.has(profile.accountId)) return socket.close(1008,'Invite unavailable');
             if (profile && Array.from(room.members.values()).some(m=>m.profile?.accountId===profile.accountId && m.socket)) return socket.close(1008,'This account is already in the room');
             if (room.members.size >= 32) return socket.close(1008, 'Room session limit');
             if ([...room.members.values()].some(m => m.role !== 'admin' && m.socket)) return socket.close(1008, 'Room full');
-            if (rooms.size>=128 || (protocol===PROFILE_VERSION && !limit(realIp,'create',40))) return socket.close(1008,'Rooms are full. Try again later.');
             const secret = token(); member = { id: digest(secret), role: 'viewer', socket, expires: 0, generation: 1, profile };
             room.members.set(member.id, member);
             send(socket, { type: 'joined', resume: secret, role: member.role, generation: room.members.get(room.owner).generation, ...profiles.publicProfile(room.members.get(room.owner).profile), ownOwnerBadge:profiles.publicProfile(member.profile).ownerBadge===true });
@@ -158,7 +197,7 @@ function createServer(options = {}) {
             member.socket = socket; member.expires = 0; member.generation++; room.expires = 0;
             send(socket, { type: 'resumed', role: member.role, generation: room.members.get(room.owner).generation, hostOnline: !!room.members.get(room.owner).socket, ...profiles.publicProfile(room.members.get(room.owner).profile), ownOwnerBadge:profiles.publicProfile(member.profile).ownerBadge===true });
             if (member.role === 'admin') {
-              send(socket,room.codeExpires<=now() && protocol===PROFILE_VERSION ? makeInvite(room,protocol) : visibleInvite(room,protocol));
+              send(socket,visibleInvite(room,protocol));
               for (const guest of room.members.values()) if (guest.role !== 'admin' && guest.socket) {
                 send(socket, { type: 'peer_joined', peer: guest.id, role: guest.role, generation: guest.generation, ...profiles.publicProfile(guest.profile) });
                 send(guest.socket, { type: 'host_reconnected', generation: member.generation });
@@ -170,7 +209,10 @@ function createServer(options = {}) {
         }
         if (room.members.get(member.id) !== member) return socket.close(1008,'Session revoked');
         if (member.role === 'admin' && msg.type === 'end') return endRoom(room);
-        if (member.role === 'admin' && msg.type === 'rotate') return send(socket, makeInvite(room, protocol));
+        if (member.role === 'admin' && msg.type === 'rotate') {
+          try{return send(socket,makeInvite(room,protocol,true));}
+          catch(e){return error(socket,'Could not save a new code. Your current code still works.');}
+        }
         if (member.role === 'admin' && ['role','kick','ban'].includes(msg.type)) {
           const peer = room.members.get(msg.peer);
           if (!peer || peer.role === 'admin') return error(socket, 'Unknown player');
@@ -183,7 +225,7 @@ function createServer(options = {}) {
             peer.socket?.close(1000, 'Removed by host');
             if (msg.type === 'ban') {
               if (peer.profile) room.banned.add(peer.profile.accountId);
-              send(socket, makeInvite(room,protocol));
+              if(protocol===VERSION)send(socket,makeInvite(room,protocol));
             }
           }
           return;

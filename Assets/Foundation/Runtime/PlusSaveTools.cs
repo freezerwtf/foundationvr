@@ -380,6 +380,7 @@ namespace Freezer.Foundation
                 var world=ReadWorldForCopy(plusCopySource);
                 world.DisplayName=CopyDisplayName(world.DisplayName,plusRestoreCopy);
                 world.SaveIdentity=Guid.NewGuid().ToString("N");
+                world.MultiplayerWorldId=world.SaveIdentity;
                 WriteNewWorldCopy(SlotPath(slot),JsonUtility.ToJson(world,true));
                 if(saveDirectory==null){PlayerPrefs.DeleteKey(AutosaveKey(slot));PlayerPrefs.Save();}
                 plusQuery="";ReturnFromSlotDetails();AlertMenu("Copy saved to slot "+(slot+1)+". Original kept.");

@@ -8,7 +8,7 @@ namespace Freezer.Foundation
     {
         [Serializable] sealed class RelayMessage
         {
-            public string type,code,resume,role,peer,payload,message,playerName,key,operation,accountId;
+            public string type,code,resume,role,peer,payload,message,playerName,key,operation,accountId,worldId;
             public int version,generation,shirt,pants;
             public bool hostOnline,ownerBadge,ownOwnerBadge,verifiedPlus,plusBadgeOptIn;
             public long expiresAt,nextRenameAt,plusExpiresAt,plusBadgeUntil;
@@ -16,7 +16,7 @@ namespace Freezer.Foundation
         RelayWire relay;
         bool relayHost,relayHandshake,relayReady,lastRelayHost,relayHostOnline,relayAwaitingSite;
         string relayPeer="", relayToken="", relayCode="", relayError="";
-        float relayDeadline,relayNextRotate; int relayRetries;
+        float relayDeadline; int relayRetries;
         int relayGeneration,relayOwnerGeneration;
 #if FOUNDATION_CREW_TEST
         int relayStaleDropped;
@@ -62,7 +62,7 @@ namespace Freezer.Foundation
                     if(!relay.Connect.IsCompleted)return;
                     relay.Connect.GetAwaiter().GetResult();
                     var handshake=relayHandshake?new RelayMessage{type="resume",version=CrewProtocol,key=crewPlayerKey,resume=relayToken}:
-                        new RelayMessage{type=relayHost?"create":"join",version=CrewProtocol,key=crewPlayerKey,code=relayCode};
+                        new RelayMessage{type=relayHost?"create":"join",version=CrewProtocol,key=crewPlayerKey,code=relayCode,worldId=relayHost && CrewProtocol>=2?EnsureMultiplayerWorldId():null};
                     if(!RelaySend(handshake))throw new IOException("Could not send room request");
                     relayReady=true;
                 }
@@ -73,10 +73,10 @@ namespace Freezer.Foundation
                     switch(msg.type){
                         case "created":
                             if(!relayHost || string.IsNullOrEmpty(msg.resume) || string.IsNullOrEmpty(msg.code))throw new InvalidDataException();
-                            relayToken=msg.resume;crewCode=msg.code;relayNextRotate=CrewTime+14*60;relayRetries=0;relayDeadline=0;RefreshCrewUI();break;
+                            relayToken=msg.resume;crewCode=msg.code;relayRetries=0;relayDeadline=0;RefreshCrewUI();break;
                         case "invite":
                             if(!relayHost || string.IsNullOrEmpty(msg.code))throw new InvalidDataException();
-                            crewCode=msg.code;relayNextRotate=CrewTime+14*60;RefreshCrewUI();break;
+                            crewCode=msg.code;RefreshCrewUI();break;
                         case "joined":
                             if(relayHost || string.IsNullOrEmpty(msg.resume) || msg.role!="viewer" || msg.generation<=0)throw new InvalidDataException();
                             SetRemoteCrewProfile(msg);relayOwnerGeneration=msg.generation;relayHostOnline=true;relayAwaitingSite=true;relayToken=msg.resume;authenticated=true;crewEditor=false;replicaRevision=-1;relayDeadline=0;
@@ -136,7 +136,6 @@ namespace Freezer.Foundation
                     }
                 }
                 if(relay.Failure!=null)throw relay.Failure;
-                if(relayHost && CrewProtocol>=2 && CanRegenerateCrewJoinCode && CrewTime>=relayNextRotate){relayNextRotate=CrewTime+10;RelayModerate("rotate");}
                 if(authenticated && WireIdle){FlushMixerMotion();if(WireIdle)TransmitCrew();}
                 if(remoteBody){
                     bool visible=(peerHead-eyes.position).sqrMagnitude>(remoteBody.activeSelf?.42f*.42f:.50f*.50f);

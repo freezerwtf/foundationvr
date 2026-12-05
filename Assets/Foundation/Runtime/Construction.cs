@@ -1262,7 +1262,7 @@ namespace Freezer.Foundation
             if(!CanWriteWorldSlot(slot)){Tell("Choose a writable save slot.");return false;}
             try {
                 var w=CaptureWorkshop();
-                w.DisplayName=name;w.SaveIdentity=identity;
+                w.DisplayName=name;w.SaveIdentity=identity;w.MultiplayerWorldId=EnsureMultiplayerWorldId();
                 if(!tutorialPaused && tutorial==milestones.Length-1)w.TutorialStepPlusOne=milestones.Length+1;
                 var path=SlotPath(slot);var temp=path+".tmp";
                 Directory.CreateDirectory(Path.GetDirectoryName(path));

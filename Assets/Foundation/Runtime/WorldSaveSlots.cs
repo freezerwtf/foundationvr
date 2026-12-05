@@ -12,7 +12,8 @@ namespace Freezer.Foundation
         const float WorldAutosaveInterval=120f;
         const int LoadSlotsPage=20, SaveSlotsPage=22, NameSavePage=23, OverwritePage=24,
             AutosavePage=25, AutosaveSlotsPage=26, LeaveWorldPage=27;
-        string worldSaveName="", worldSaveIdentity="";
+        string worldSaveName="", worldSaveIdentity="", multiplayerWorldId="";
+        string EnsureMultiplayerWorldId()=>multiplayerWorldId.Length==0 ? (multiplayerWorldId=Guid.NewGuid().ToString("N")) : multiplayerWorldId;
         string pendingWorldName="";
         int pendingWorldSlot, autosaveSlot=-1;
         string autosaveIdentity="",autosaveName="";
@@ -60,6 +61,8 @@ namespace Freezer.Foundation
             worldSaveName=CleanWorldName(data.DisplayName);
             if(worldSaveName.Length==0)worldSaveName="World "+(slot+1);
             worldSaveIdentity=data.SaveIdentity;
+            multiplayerWorldId=Guid.TryParseExact(data.MultiplayerWorldId,"N",out var onlineId) || Guid.TryParseExact(data.SaveIdentity,"N",out onlineId)
+                ? onlineId.ToString("N") : Guid.NewGuid().ToString("N");
             if(!backup && saveDirectory==null && !string.IsNullOrEmpty(worldSaveIdentity) &&
                 PlayerPrefs.GetString(AutosaveKey(slot),"")==worldSaveIdentity)
                 ArmWorldAutosave(slot,worldSaveName,worldSaveIdentity);
@@ -97,6 +100,7 @@ namespace Freezer.Foundation
             if(Hosting)CloseCrew(false);
             ClearWorldAutosave();
             worldSaveName=worldSaveIdentity="";
+            multiplayerWorldId=Guid.NewGuid().ToString("N");
             restoredBackup=false;
             ResetWorkshop();
             EnterSavedOrNewWorld();
