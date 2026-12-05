@@ -56,7 +56,7 @@ test('only an existing authenticated allowlisted account receives staff and work
     const rename=await open({type:'profile',operation:'rename',key:staffKey,playerName:'silver-rivet'});
     const renamed=await rename.next('profile');
     assert.equal(renamed.accountId,staff.accountId);assert.equal(renamed.staffBadge,true);
-    assert.ok(Math.abs(renamed.nextRenameAt-Date.now()-30*86_400_000)<5000);
+    assert.ok(Math.abs(renamed.nextRenameAt-Date.now()-15*86_400_000)<5000);
 
     const host=await open({type:'create',key:staffKey}); const world=await host.next('created');
     const guest=await open({type:'join',key:regularKey,code:world.code,staffBadge:true});
@@ -72,6 +72,6 @@ test('only an existing authenticated allowlisted account receives staff and work
 
     const revoked=createProfiles({file,ownerProof:digest(ownerKey)});
     assert.equal(revoked.privateProfile(revoked.authenticate(staffKey)).staffBadge,false);
-    assert.equal(revoked.workshopAccessMs(revoked.authenticate(staffKey)),0);
+    assert.equal(revoked.privateProfile(revoked.authenticate(staffKey)).freeWorkshopContent,true);
   }finally{for(const ws of sockets)ws.terminate();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -17,6 +17,7 @@ namespace Freezer.Foundation
             public Quaternion rotation;
             public bool wasCut;
             public Vector2[] footprint;
+            public MetalCutShape metalCut;
         }
         [Serializable] struct BlueprintLink { public int a,b; }
         [Serializable] sealed class WorkshopBlueprint
@@ -41,7 +42,7 @@ namespace Freezer.Foundation
         GameObject blueprintGhost;
         Material blueprintGhostMaterial;
         readonly List<Transform> blueprintGhostParts = new();
-        bool CanUseBlueprints => !atTitle && !CrewGuest && HasFoundationPremium;
+        bool CanUseBlueprints => !atTitle && !CrewGuest;
         bool CanWriteBlueprintLibrary => CanUseBlueprints && !blueprintDiskUnavailable;
         string BlueprintFile => Path.Combine(saveDirectory??Application.persistentDataPath,"foundation-blueprints-v1.json");
 
@@ -86,9 +87,9 @@ namespace Freezer.Foundation
                 !FinitePoint(part.size) || part.size.x<.002f || part.size.y<.002f || part.size.z<.002f ||
                 Mathf.Max(part.size.x,part.size.y,part.size.z)>BlueprintMaxSize ||
                 part.position.sqrMagnitude>BlueprintMaxSize*BlueprintMaxSize*3f)return false;
-            var shape=new PieceData{Stock=part.stock,Size=part.size,WasCut=part.wasCut,CutFootprint=part.footprint};
-            if(!ValidCutFootprint(shape))return false;
-            if(part.stock==StockKind.SheetSteel && !ValidSheetSteelSize(part.size) &&
+            var shape=new PieceData{Stock=part.stock,Size=part.size,WasCut=part.wasCut,CutFootprint=part.footprint,MetalCut=part.metalCut};
+            if(!ValidCutFootprint(shape) || !ValidMetalCut(shape))return false;
+            if(part.metalCut==null && part.stock==StockKind.SheetSteel && !ValidSheetSteelSize(part.size) &&
                 !ValidCutSheetSteel(shape))return false;
             if(part.stock==StockKind.Brick && (part.size-new Vector3(.2f,.065f,.1f)).sqrMagnitude>1e-6f)return false;
             return true;
@@ -121,8 +122,9 @@ namespace Freezer.Foundation
             var file=new FileInfo(path);
             if(file.Length>800_000)throw new InvalidDataException();
             var data=JsonUtility.FromJson<PrivateBlueprintLibrary>(File.ReadAllText(path));
-            if(data==null || data.schema<1 || data.schema>2 || data.entries==null || data.entries.Count>BlueprintLibraryLimit ||
-                data.entries.Any(x=>!ValidBlueprint(x) || (data.schema==1 && x.parts.Any(p=>HasCutFootprint(p.footprint)))) || data.entries.Select(x=>x.id).Distinct().Count()!=data.entries.Count)
+            if(data==null || data.schema<1 || data.schema>3 || data.entries==null || data.entries.Count>BlueprintLibraryLimit ||
+                data.entries.Any(x=>!ValidBlueprint(x) || (data.schema<3 && x.parts.Any(p=>p.metalCut!=null)) ||
+                    (data.schema==1 && x.parts.Any(p=>HasCutFootprint(p.footprint)))) || data.entries.Select(x=>x.id).Distinct().Count()!=data.entries.Count)
                 throw new InvalidDataException();
             return data;
         }
@@ -148,7 +150,8 @@ namespace Freezer.Foundation
             if(!CanWriteBlueprintLibrary || blueprintLibrary==null)return false;
             var path=BlueprintFile;var temp=path+".tmp";
             try{
-                blueprintLibrary.schema=blueprintLibrary.entries.Any(x=>x.parts.Any(p=>HasCutFootprint(p.footprint)))?2:1;
+                blueprintLibrary.schema=blueprintLibrary.entries.Any(x=>x.parts.Any(p=>p.metalCut!=null))?3:
+                    blueprintLibrary.entries.Any(x=>x.parts.Any(p=>HasCutFootprint(p.footprint)))?2:1;
                 var json=JsonUtility.ToJson(blueprintLibrary);
                 if(System.Text.Encoding.UTF8.GetByteCount(json)>800_000)throw new InvalidDataException();
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -186,7 +189,7 @@ namespace Freezer.Foundation
             foreach(var o in all)box.Encapsulate(new Bounds(o.transform.position,BlueprintHalfBounds(o.Extents,o.transform.rotation)*2f));
             var pivot=new Vector3(box.center.x,box.min.y,box.center.z);
             foreach(var o in all)bp.parts.Add(new BlueprintPart{
-                stock=o.Stock,position=o.transform.position-pivot,size=o.Extents,rotation=o.transform.rotation,wasCut=o.WasCut,footprint=o.CutFootprint});
+                stock=o.Stock,position=o.transform.position-pivot,size=o.Extents,rotation=o.transform.rotation,wasCut=o.WasCut,footprint=o.CutFootprint,metalCut=o.MetalCut});
             var seen=new HashSet<int>();
             foreach(var j in joints)if(partIds.TryGetValue(j.A,out var a) && partIds.TryGetValue(j.B,out var b) && a!=b){
                 int low=Mathf.Min(a,b),high=Mathf.Max(a,b);

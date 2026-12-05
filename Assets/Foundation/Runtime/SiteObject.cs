@@ -20,6 +20,12 @@ namespace Freezer.Foundation
         public string Id;
         public Vector3 Extents, HomePosition;
         [NonSerialized] public Vector2[] CutFootprint;
+        [NonSerialized] public MetalCutShape MetalCut;
+        [NonSerialized] public List<Mesh> GeneratedMetalMeshes;
+        void OnDestroy()
+        {
+            if(GeneratedMetalMeshes!=null)foreach(var mesh in GeneratedMetalMeshes)if(mesh)Destroy(mesh);
+        }
         public Quaternion HomeRotation;
         public bool HasPencilTip;
         public Vector3 PencilTip, PencilAxis;
@@ -96,6 +102,7 @@ namespace Freezer.Foundation
         public float WorkshopMachineSoil;
         public Vector3 Position, Size;
         public Vector2[] CutFootprint;
+        public MetalCutShape MetalCut;
         public Quaternion Rotation;
         public List<Vector3> Marks = new();
         public List<Vector3> FastenerTargets = new();

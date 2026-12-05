@@ -26,8 +26,7 @@ namespace Freezer.Foundation
         [Serializable] sealed class PlusWorldInfo{public string Folder="",Tags="",Notes="";public bool Pinned;}
         enum PlusTextPurpose{Search,Folder,Tags,Notes,Checkpoint}
 
-        static bool SlotWritable(int slot,bool premium)=>slot>=0 && slot<WorldSlotCount && (slot<FreeWorldSlotCount || premium);
-        bool CanWriteWorldSlot(int slot)=>SlotWritable(slot,HasFoundationPremium);
+        bool CanWriteWorldSlot(int slot)=>slot>=0 && slot<WorldSlotCount;
         static bool IsGuidIdentity(string identity)=>Guid.TryParseExact(identity,"N",out _);
         static string IdentityForManualSave(int slot,int current,string loaded,string stored)
           => slot==current && IsGuidIdentity(loaded) && loaded==stored?loaded:Guid.NewGuid().ToString("N");
@@ -74,7 +73,7 @@ namespace Freezer.Foundation
 
         bool WritePlusWorldInfo(int slot,PlusWorldInfo info)
         {
-            if(!HasFoundationPremium || !HasSlotData(slot))return false;
+            if(!HasSlotData(slot))return false;
             string path=SlotMetadataPath(slot), temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -108,26 +107,24 @@ namespace Freezer.Foundation
         {
             bool auto=saving && menuTab==AutosaveSlotsPage;
             DrawSaveHeader(auto?"Choose autosave slot":saving?"Save world":"Load world",auto?DrawAutosavePage:GoToPausePage);
-            bool plus=HasFoundationPremium;
             string MatchField((int slot,string name,PlusWorldInfo info) row)=>plusFilterField==1?row.info.Folder:plusFilterField==2?row.info.Tags:row.name;
             var rows=new List<(int slot,string name,PlusWorldInfo info)>();
             for(int slot=0;slot<WorldSlotCount;slot++){
                 bool occupied=HasSlotData(slot);
                 if(saving && !CanWriteWorldSlot(slot))continue;
-                if(!saving && !plus && slot>=FreeWorldSlotCount && !occupied)continue;
                 var head=occupied?ReadWorldHeading(slot):default;
                 string title=string.IsNullOrEmpty(head.name)?occupied?"World "+(slot+1):"Empty":head.name;
-                var row=(slot,title,!saving&&plus&&occupied?ReadPlusWorldInfo(slot):new PlusWorldInfo());
-                if(!saving && plus && !IncludesSearch(MatchField(row),plusQuery))continue;
+                var row=(slot,title,!saving&&occupied?ReadPlusWorldInfo(slot):new PlusWorldInfo());
+                if(!saving && !IncludesSearch(MatchField(row),plusQuery))continue;
                 rows.Add(row);
             }
-            if(!saving && plus)
+            if(!saving)
                 rows=rows.OrderByDescending(x=>x.info.Pinned).ThenBy(x=>x.slot).ToList();
-            if(!saving && plus){
+            if(!saving){
                 UiButton(menuPage,"FILTER FIELD",26,83,163,34,()=>{plusFilterField=(plusFilterField+1)%3;plusSlotPage=0;DrawMenuPage();},compact:true,display:"Filter: "+PlusFilterLabels[plusFilterField]);
                 UiButton(menuPage,"SEARCH WORLDS",195,83,404,34,()=>BeginPlusText(PlusTextPurpose.Search,plusQuery),compact:true,display:plusQuery.Length>0?plusQuery:"Search...");
                 UiButton(menuPage,"CLEAR FILTER",605,83,169,34,()=>{plusQuery="";plusSlotPage=0;DrawMenuPage();},compact:true,display:"Clear search");
-            }else Label(menuPage,"Slot note",saving?(auto?"Autosave writes every two minutes.":"Choose the slot you want to save to."):"The first ten slots are always available.",26,83,748,34,18,UiMute);
+            }else Label(menuPage,"Slot note",saving?(auto?"Autosave writes every two minutes.":"Choose the slot you want to save to."):"All 30 slots are available.",26,83,748,34,18,UiMute);
 
             int count=Mathf.Max(1,(rows.Count+SaveRowsPerPage-1)/SaveRowsPerPage);
             plusSlotPage=Mathf.Clamp(plusSlotPage,0,count-1);
@@ -137,7 +134,6 @@ namespace Freezer.Foundation
                 bool occupied=HasSlotData(slot),primary=File.Exists(SlotPath(slot));
                 var caption=(slot+1)+". "+(row.info.Pinned?"★ ":"")+row.name;
                 if(autosaveSlot==slot && !atTitle)caption+=" (Auto)";
-                if(!plus && slot>=FreeWorldSlotCount)caption+=" (Read-only)";
                 if(saving || occupied)
                     UiButton(menuPage,"SLOT "+(slot+1),x,y,!saving&&occupied?264:365,47,
                         ()=>{if(saving)NameWorldInSlot(slot);else OpenTitleSlot(slot,!primary);},compact:true,display:caption);
@@ -177,16 +173,9 @@ namespace Freezer.Foundation
             Label(menuPage,"World notes",string.IsNullOrEmpty(info.Notes)?"No world notes.":info.Notes,26,121,745,51,22,UiCream);
             if(File.Exists(file))UiButton(menuPage,"LOAD PRIMARY",26,175,180,43,()=>OpenTitleSlot(plusManageSlot),true,compact:true,display:"Load world");
             if(File.Exists(file+".bak"))UiButton(menuPage,"LOAD BACKUP",215,175,180,43,()=>OpenTitleSlot(plusManageSlot,true),compact:true,display:"Load backup");
-            bool readOnly=!HasFoundationPremium && plusManageSlot>=FreeWorldSlotCount;
-            if(HasFoundationPremium || readOnly){
-                UiButton(menuPage,"DUPLICATE WORLD",404,175,180,43,()=>OpenPlusCopyTargets(PrimaryOrBackup(plusManageSlot),false),compact:true,display:"Duplicate");
-                UiButton(menuPage,"EXPORT WORLD",594,175,180,43,ExportPlusWorld,compact:true,display:"Export copy");
-            }
+            UiButton(menuPage,"DUPLICATE WORLD",404,175,180,43,()=>OpenPlusCopyTargets(PrimaryOrBackup(plusManageSlot),false),compact:true,display:"Duplicate");
+            UiButton(menuPage,"EXPORT WORLD",594,175,180,43,ExportPlusWorld,compact:true,display:"Export copy");
             UiButton(menuPage,"RESTORE POINTS",26,235,369,49,OpenPlusCheckpoints,compact:true,display:"Restore points");
-            if(!HasFoundationPremium){
-                Label(menuPage,"Read-only note",readOnly?"This Plus slot is read-only. Load, duplicate, or export it any time.":"Plus adds world organisation and named restore points.",26,309,748,56,19,UiMute);
-                return;
-            }
             UiButton(menuPage,"PIN WORLD",405,235,369,49,()=>{
                 info.Pinned=!info.Pinned;
                 if(!WritePlusWorldInfo(plusManageSlot,info))AlertMenu("The pin could not be saved.");else DrawMenuPage();
@@ -202,7 +191,6 @@ namespace Freezer.Foundation
 
         void BeginPlusText(PlusTextPurpose purpose,string value)
         {
-            if(!HasFoundationPremium)return;
             plusTextPurpose=purpose;plusInput=value??"";plusKeysLower=true;menuTab=PlusWorldTextPage;DrawMenuPage();
         }
 
@@ -240,7 +228,6 @@ namespace Freezer.Foundation
 
         void SubmitPlusText()
         {
-            if(!HasFoundationPremium){ClosePlusText();return;}
             var text=CleanPlusText(plusInput,plusTextPurpose==PlusTextPurpose.Notes?80:24,plusTextPurpose==PlusTextPurpose.Tags);
             if(plusTextPurpose==PlusTextPurpose.Search){plusQuery=text;plusSlotPage=0;ClosePlusText();return;}
             if(plusTextPurpose==PlusTextPurpose.Checkpoint){if(CreatePlusCheckpoint(text))ClosePlusText();return;}
@@ -271,9 +258,9 @@ namespace Freezer.Foundation
             var snapshots=ListPlusCheckpoints(plusManageSlot);
             int pageCount=Mathf.Max(1,(snapshots.Length+CheckpointRowsPerPage-1)/CheckpointRowsPerPage);
             plusCheckpointPage=Mathf.Clamp(plusCheckpointPage,0,pageCount-1);
-            if(HasFoundationPremium && snapshots.Length<CheckpointsPerWorld)
+            if(snapshots.Length<CheckpointsPerWorld)
                 UiButton(menuPage,"CREATE RESTORE POINT",26,83,355,39,()=>BeginPlusText(PlusTextPurpose.Checkpoint,""),true,compact:true,display:"Create from last save");
-            else Label(menuPage,"Restore note",HasFoundationPremium?"This world has 12 restore points.":"Existing restore points can still be copied.",26,86,741,34,18,UiMute);
+            else Label(menuPage,"Restore note","This world has 12 restore points.",26,86,741,34,18,UiMute);
             for(int i=0;i<CheckpointRowsPerPage && plusCheckpointPage*CheckpointRowsPerPage+i<snapshots.Length;i++){
                 var snapshot=snapshots[plusCheckpointPage*CheckpointRowsPerPage+i];
                 int col=i/3,row=i%3;
@@ -320,7 +307,6 @@ namespace Freezer.Foundation
 
         bool CreatePlusCheckpoint(string label)
         {
-            if(!HasFoundationPremium)return false;
             if(string.IsNullOrEmpty(label)){AlertMenu("Enter a name for the restore point.");return false;}
             if(ListPlusCheckpoints(plusManageSlot).Length>=CheckpointsPerWorld){AlertMenu("This world has 12 restore points.");return false;}
             try{
@@ -338,7 +324,6 @@ namespace Freezer.Foundation
 
         void ExportPlusWorld()
         {
-            if(!HasFoundationPremium && plusManageSlot<FreeWorldSlotCount)return;
             try{
                 var payload=JsonUtility.ToJson(ReadWorldForCopy(PrimaryOrBackup(plusManageSlot)),true);
                 var name="slot-"+(plusManageSlot+1)+"-"+DateTime.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".json";
@@ -350,7 +335,6 @@ namespace Freezer.Foundation
 
         void OpenPlusCopyTargets(string source,bool restore)
         {
-            if(!restore && !HasFoundationPremium && plusManageSlot<FreeWorldSlotCount)return;
             plusCopySource=source;plusRestoreCopy=restore;plusTargetPage=0;menuTab=PlusCopyTargetPage;DrawMenuPage();
         }
 
@@ -375,7 +359,6 @@ namespace Freezer.Foundation
         void CommitPlusCopy(int slot)
         {
             if(!CanWriteWorldSlot(slot) || HasSlotData(slot)){AlertMenu("Choose an empty writable slot.");return;}
-            if(!plusRestoreCopy && !HasFoundationPremium && plusManageSlot<FreeWorldSlotCount)return;
             try{
                 var world=ReadWorldForCopy(plusCopySource);
                 world.DisplayName=CopyDisplayName(world.DisplayName,plusRestoreCopy);

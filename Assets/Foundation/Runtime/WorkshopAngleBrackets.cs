@@ -95,7 +95,7 @@ namespace Freezer.Foundation
         {
             bracket=null;point=normal=default;float nearest=.023f*.023f;
             foreach(var item in pieces){
-                if(!item || item.Stock!=StockKind.AngleBracket || item==held || item==leftHeld ||
+                if(!item || item.Stock!=StockKind.AngleBracket || item.MetalCut!=null || item==held || item==leftHeld ||
                     (item.transform.position-tip).sqrMagnitude>.14f*.14f)continue;
                 var localTip=item.transform.InverseTransformPoint(tip);
                 var localOut=item.transform.InverseTransformDirection(outward);

@@ -124,6 +124,7 @@ namespace Freezer.Foundation
                 if(InsideOutline(child.CutFootprint,Xz(local),.001f))child.FastenerTargets.Add(local);
             }
             TransferPrismFinish(target,first,ac,second,bc);
+            TransferCutConnections(target,first,second,Xyz(plane),line);
             var velocity=Vector3.ClampMagnitude(target.Body.linearVelocity,3f);
             var separation=rotation*Xyz(plane)*(snapped?.18f:.035f);
             first.Body.linearVelocity=velocity-separation;second.Body.linearVelocity=velocity+separation;
@@ -131,6 +132,134 @@ namespace Freezer.Foundation
             timberKerfs.Remove(target);
             pieces.Remove(target);target.gameObject.SetActive(false);Destroy(target.gameObject);
             return true;
+        }
+
+        // Redirect each surviving attachment to the material on its own side of the kerf.
+        // A weld/fastener directly intersected by the kerf must not keep the offcuts bridged.
+        void TransferCutConnections(SiteObject original,SiteObject first,SiteObject second,Vector3 normal,float line)
+        {
+            const float severedBand=.005f;
+            var old=original.transform;
+            SiteObject ChildAt(Vector3 world){
+                float side=Vector3.Dot(old.InverseTransformPoint(world),normal)-line;
+                return side<-severedBand?first:side>severedBand?second:null;
+            }
+            var related=placedNails.Values.Where(n=>n.Nail && (n.Board==original || n.Backing==original)).ToArray();
+            var links=joints.Where(x=>x.A==original.Id || x.B==original.Id).ToArray();
+            var plainMounts=new List<(SiteObject child,SiteObject other)>();
+            foreach(var link in links){
+                var other=pieces.Find(p=>p && p.Id==(link.A==original.Id?link.B:link.A));
+                if(other){
+                    if(!link.HasWeld && !related.Any(n=>n.Board && n.Backing && SameFastenerPair(link,n.Board,n.Backing))){
+                        var o=original.GetComponentInChildren<Collider>();var q=other.GetComponentInChildren<Collider>();
+                        if(o && q){
+                            var where=o.ClosestPoint(q.ClosestPoint(o.ClosestPoint(other.transform.position)));
+                            var child=ChildAt(where);if(child)plainMounts.Add((child,other));
+                        }
+                    }
+                    var owner=link.A==original.Id?original:other;
+                    var mate=owner==original?other:original;
+                    var joint=owner.GetComponents<FixedJoint>().FirstOrDefault(j=>j && j.connectedBody==mate.Body);
+                    if(joint){joint.connectedBody=null;Destroy(joint);}
+                }
+                joints.Remove(link);
+                if(link.HasWeld && weldSeams.Remove(WeldKey(link),out var visual) && visual)Destroy(visual);
+            }
+            bool HasBearing(SiteObject child,Vector3 p,Vector3 n){
+                if(child.Stock==StockKind.AngleBracket)return child.MetalCut==null && ValidBracketHole(p,n);
+                var abs=new Vector3(Mathf.Abs(n.x),Mathf.Abs(n.y),Mathf.Abs(n.z));
+                return Mathf.Abs(Vector3.Dot(p,n)-Vector3.Dot(child.Extents*.5f,abs))<=.014f &&
+                    (!HasCutFootprint(child.CutFootprint)||InsideOutline(child.CutFootprint,Xz(p),.004f));
+            }
+            foreach(var n in related){
+                var mount=n.Board.transform.TransformPoint(n.LocalPoint);
+                var drive=FastenerAxis(n);
+                if(n.Board==original){
+                    var child=ChildAt(mount);
+                    if(!child || !HasBearing(child,child.transform.InverseTransformPoint(mount),n.LocalNormal)){
+                        // Bracket screw validation requires an attached backing; severed seats become loose stock.
+                        placedNails.Remove(n.Nail.Id);n.Nail.Body.isKinematic=false;n.Nail.Body.detectCollisions=true;
+                        n.Nail.transform.position=mount+drive*(n.Nail.Extents.y*.65f+.008f);
+                        n.Nail.Body.linearVelocity=Vector3.ClampMagnitude(original.Body.linearVelocity,2f)+drive*.08f;
+                        continue;
+                    }
+                    n.Board=child;n.LocalPoint=child.transform.InverseTransformPoint(mount);
+                }
+                if(n.Backing==original){
+                    var inside=mount-drive*n.Nail.Extents.y*.82f;
+                    var child=ChildAt(inside);
+                    if(child && child!=n.Board &&
+                        (!HasCutFootprint(child.CutFootprint) || InsideOutline(child.CutFootprint,Xz(child.transform.InverseTransformPoint(inside)),.014f)))
+                        n.Backing=child;
+                    else{
+                        n.Backing=null;
+                        if(n.Board.Stock==StockKind.AngleBracket){
+                            placedNails.Remove(n.Nail.Id);n.Nail.Body.isKinematic=false;n.Nail.Body.detectCollisions=true;
+                            n.Nail.transform.position=mount+drive*(n.Nail.Extents.y*.65f+.008f);
+                            continue;
+                        }
+                    }
+                }
+                UpdatePlacedNailPose(n);
+            }
+            foreach(var link in links){
+                if(!link.HasWeld)continue;
+                var other=pieces.Find(p=>p && p.Id==(link.A==original.Id?link.B:link.A));
+                if(!other)continue;
+                var oldOwner=link.A==original.Id?original:other;
+                var worldSeam=oldOwner.transform.TransformPoint(link.WeldPoint);
+                var child=ChildAt(worldSeam);
+                if(!child)continue;
+                var a=oldOwner==original?child:other;var b=a==other?child:other;
+                EnsureFastenerJoint(a,b);
+                var written=joints.Find(j=>SameFastenerPair(j,a,b));
+                if(written==null)continue;
+                var newOwner=written.A==a.Id?a:b;
+                written.HasWeld=true;written.WeldPoint=newOwner.transform.InverseTransformPoint(worldSeam);
+                written.WeldAlong=newOwner.transform.InverseTransformDirection(oldOwner.transform.TransformDirection(link.WeldAlong));
+                RestoreWeldSeam(written,newOwner);
+            }
+            foreach(var n in related)
+                if(n.Nail && placedNails.ContainsKey(n.Nail.Id) && n.Strikes==3 && n.Board && n.Backing && n.Board!=n.Backing &&
+                    (joints.Count<2000 || joints.Any(j=>SameFastenerPair(j,n.Board,n.Backing))))EnsureFastenerJoint(n.Board,n.Backing);
+            foreach(var link in plainMounts)
+                if(joints.Count<2000)EnsureFastenerJoint(link.child,link.other);
+            TransferCutHinges(original,ChildAt);
+            // Runtime provisional alignment and active tool contacts should not outlive a severed board.
+            StopBracketAid(original);
+            foreach(var seat in drillSeats.Where(x=>x.Value!=null && related.Contains(x.Value)).Select(x=>x.Key).ToArray())
+                drillSeats.Remove(seat);
+            if(clawNail!=null && related.Contains(clawNail))clawNail=null;
+            crewRevision++;
+        }
+
+        void TransferCutHinges(SiteObject original,Func<Vector3,SiteObject> childAt)
+        {
+            foreach(var record in workshopHinges.Where(h=>h.Hardware==original.Id || h.Base==original.Id || h.Door==original.Id).ToArray()){
+                var hardware=pieces.Find(p=>p && p.Id==record.Hardware);
+                var hingeBaseStock=pieces.Find(p=>p && p.Id==record.Base);
+                var door=pieces.Find(p=>p && p.Id==record.Door);
+                workshopHinges.Remove(record);
+                if(!hardware || !hingeBaseStock || !door)continue;
+                var leaf=hardware.GetComponents<FixedJoint>().FirstOrDefault(j=>j && j.connectedBody==hingeBaseStock.Body);
+                var hinge=door.GetComponents<HingeJoint>().FirstOrDefault(j=>j && j.connectedBody==hingeBaseStock.Body);
+                if(leaf){leaf.connectedBody=null;Destroy(leaf);}
+                if(hinge){hinge.connectedBody=null;Destroy(hinge);}
+                if(hardware==original)continue; // A cut through the hardware breaks the hinge mechanism.
+                var baseAnchor=hingeBaseStock.transform.TransformPoint(record.BaseAnchor);
+                var doorAnchor=door.transform.TransformPoint(record.DoorAnchor);
+                var axis=door.transform.TransformDirection(record.DoorAxis);
+                if(hingeBaseStock==original)hingeBaseStock=childAt(baseAnchor);
+                if(door==original)door=childAt(doorAnchor);
+                if(!hingeBaseStock || !door || hingeBaseStock==door)continue;
+                record.Base=hingeBaseStock.Id;record.Door=door.Id;
+                record.BaseAnchor=hingeBaseStock.transform.InverseTransformPoint(baseAnchor);
+                record.DoorAnchor=door.transform.InverseTransformPoint(doorAnchor);
+                record.DoorAxis=door.transform.InverseTransformDirection(axis).normalized;
+                AddWorkshopHinge(hardware,hingeBaseStock,door,record);
+            }
+            if(hingeBase==original)hingeBase=null;
+            if(hingeHeld==original)hingeHeld=null;
         }
 
         void ApplyCutFootprint(SiteObject item,Vector2[] outline)

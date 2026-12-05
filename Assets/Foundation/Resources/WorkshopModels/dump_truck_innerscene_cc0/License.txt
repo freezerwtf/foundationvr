@@ -1,0 +1,5 @@
+Dump truck by Innerscene, CC0-1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+https://www.innerscene.com/tools/library/3d-parts/dump-truck-8fbb9f8c
+https://www.innerscene.com/api/library/dump-truck-8fbb9f8c/download
+Source GLB SHA-256: f84cc0ef014b532abea704b8340c7ec3e5a24d5ee51b530d3547a7a4e74749cc
+Adapted for Unity/Quest: transformed to Y-up and forward +Z; merged by articulation and finish, removed very small hardware and simplified dense wheels. Original materials mapped to runtime PBR finishes.

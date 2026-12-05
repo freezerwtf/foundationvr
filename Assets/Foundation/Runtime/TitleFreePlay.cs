@@ -57,7 +57,7 @@ namespace Freezer.Foundation
             UiButton(menuPage,"TUTORIAL",410,263,297,51,OpenWorkshopTutorial,display:"Tutorial");
             UiButton(menuPage,"OPTIONS",91,328,199,47,()=>{menuTab=3;DrawMenuPage();},display:"Settings");
             UiButton(menuPage,"UPDATE LOGS",299,328,199,47,OpenUpdateHistory,display:"Update Logs");
-            UiButton(menuPage,"ADD-ONS",507,328,200,47,OpenFoundationShop,display:"Add-ons");
+            UiButton(menuPage,"WARDROBE",507,328,200,47,OpenFoundationWardrobe,display:"Wardrobe");
             Label(menuPage,"Version","v"+Application.version,92,393,227,25,15,UiMute);
             UiButton(menuPage,"EXIT",587,388,120,34,Application.Quit,compact:true,display:"Exit");
         }
@@ -90,8 +90,8 @@ namespace Freezer.Foundation
 
         int spawnCategory;
         const int PlusWorkshopCategory=7, VehicleCategory=8;
-        static readonly string[] SpawnGroups={"Wood","Metal","Bricks & blocks","Drywall","Tools","Props","Other","Plus stock","Vehicles"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16,26},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,EmptyBucketMaterialId,SandBucketMaterialId,WaterBucketMaterialId,DirtBucketMaterialId,9,21,ConeMaterialId,BarrierMaterialId,ScaffoldMaterialId},new[]{5,7,11},new[]{32,33,34},new[]{24,25}};
+        static readonly string[] SpawnGroups={"Wood","Metal","Bricks & blocks","Drywall","Tools","Props","Other","Site stock","Vehicles"};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16,26},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,EmptyBucketMaterialId,SandBucketMaterialId,WaterBucketMaterialId,DirtBucketMaterialId,9,21,ConeMaterialId,BarrierMaterialId},new[]{5,7,11},new[]{32,33,34,ScaffoldMaterialId},new[]{24,25}};
         void SelectSpawnCategory(int category)
         {
             if(category==PlusWorkshopCategory && !HasThisWorkshopMaterialAccess)return;
@@ -136,8 +136,6 @@ namespace Freezer.Foundation
                 }
                 if(spawnSelected)DrawPlacementSelectors();
             }
-            if(spawnCategory==PlusWorkshopCategory && CrewGuest && !spawnSelected)
-                Label(menuPage,"Shared stock help","Your host shares these materials in this world.",238,230,540,65,18,UiMute);
             if(spawnCategory==3 && !spawnSelected)Label(menuPage,"Plaster help","Load the plastering float, then stroke the broad face of the board.",238,233,540,68,18,UiMute);
             Label(menuPage,"Placement hint",spawnSelected?"Aim the beam and press trigger to place.":"Select an item to preview it.",238,366,540,39,18,UiCream);
             Label(menuPage,"Cancel hint","Close with A or the Close button.",238,405,540,27,16,UiMute);

@@ -20,12 +20,14 @@ namespace Freezer.Foundation
         const float TruckSoilCapacity=MaxShovelLoad*6f;
         SiteObject workshopDriver;
         readonly RaycastHit[] vehicleSweep=new RaycastHit[24];
-        Material vehicleEnamel,vehicleGlass,vehicleSoil;
+        Material vehicleEnamel,vehicleGlass,vehicleSoil,vehicleWhite,vehicleAmber,vehicleRed;
+        static readonly Vector3 TruckBedFloor=new(0,-.225f,-.90f);
+        static readonly Vector3 TruckBedHinge=new(0,-.274f,-2.396f);
         Mesh vehicleSoilMesh;
         AudioClip diggerDiesel,tipperDiesel;
         bool WorkshopVehicleOccupied=>workshopDriver;
         static bool WorkshopMachine(StockKind kind)=>kind==StockKind.Excavator || kind==StockKind.DumpTruck;
-        static string WorkshopMachineModel(StockKind kind)=>kind==StockKind.Excavator?"excavator_cc0":"dump_truck_cc0";
+        static string WorkshopMachineModel(StockKind kind)=>kind==StockKind.Excavator?"excavator_innerscene_cc0":"dump_truck_innerscene_cc0";
         static WorkshopVehicleState WorkshopMachineState(SiteObject item)=>item && !item.IsTool && WorkshopMachine(item.Stock)?item.GetComponent<WorkshopVehicleState>():null;
         bool BuildWorkshopVehicle(Transform root,StockKind stock,Vector3 size,bool collision)
         {
@@ -33,37 +35,33 @@ namespace Freezer.Foundation
             if(!PlaceImported(WorkshopMachineModel(stock),root,Vector3.zero,size,Quaternion.identity,out _,true))return false;
             vehicleEnamel??=Shaded("Construction amber enamel",new Color(.88f,.45f,.092f),.24f);
             vehicleGlass??=Shaded("Cab tinted glass",new Color(.086f,.19f,.23f),.74f);
+            vehicleWhite??=Shaded("Work truck warm paint",new Color(.79f,.80f,.75f),.30f);
+            vehicleAmber??=Shaded("Amber marker lights",new Color(1f,.399f,.031f),.66f);
+            vehicleRed??=Shaded("Red marker lights",new Color(.67f,.041f,.02f),.66f);
             Transform Joint(string label,Transform parent,Vector3 pivot)
             {
                 var joint=new GameObject(label).transform;
                 joint.SetParent(parent,false);joint.position=root.TransformPoint(pivot);
                 return joint;
             }
-            var slew=excavator?Joint("Cab slewing ring",root,new(0,-.44f,-.65f)):root;
+            // Fitted to the lugs and joint centres of the original Innerscene meshes.
+            var slew=excavator?Joint("Cab slewing ring",root,new(.014f,-.464f,-.682f)):root;
             var axis=Joint(excavator?"Boom pivot":"Dumper tip hinge",slew,
-                excavator?new(-.068f,-.215f,-.58f):new(0,-.375f,-2.59f));
-            var dipper=excavator?Joint("Dipper knuckle",axis,new(-.068f,1.02f,.15f)):null;
-            var curl=excavator?Joint("Bucket wrist",dipper,new(-.068f,-.42f,1.15f)):null;
+                excavator?new(.220f,-.116f,-.174f):TruckBedHinge);
+            var dipper=excavator?Joint("Dipper knuckle",axis,new(.220f,.955f,.644f)):null;
+            var curl=excavator?Joint("Bucket wrist",dipper,new(.220f,-.454f,1.207f)):null;
             var wheels=new List<Transform>(6);
             foreach(var renderer in root.GetComponentsInChildren<Renderer>(true)){
                 string name=renderer.name;
-                bool tyre=name.Contains("Wheel") || name.Contains("Tracks");
-                renderer.sharedMaterial=tyre?dark:name.Contains("Glass")?vehicleGlass:
-                    name.Contains("Frame") || name.Contains("Axle") || name.Contains("Bumper") || name.Contains("Bucket")?steel:vehicleEnamel;
-                if(excavator && name.Contains("Vehicle_Arm_Stick"))renderer.transform.SetParent(dipper,true);
-                else if(excavator && name.Contains("Vehicle_Arm"))renderer.transform.SetParent(axis,true);
-                else if(excavator && (name.Contains("Vehicle_Upper") || name.Contains("Vehicle_Cab") || name.Contains("Vehicle_Glass")))renderer.transform.SetParent(slew,true);
-                else if(excavator && name.Contains("Vehicle_Bucket"))renderer.transform.SetParent(curl,true);
-                else if(!excavator && name.Contains("Vehicle_Bed"))renderer.transform.SetParent(axis,true);
-                else if(!excavator && name.Contains("Vehicle_Wheel"))wheels.Add(renderer.transform);
-            }
-            if(!excavator){
-                // Preserve the artist's headboard and ribs around a hollow payload bed.
-                var whole=axis.InverseTransformPoint(root.TransformPoint(new Vector3(0,-.36f,-.56f)));
-                ExpandedBox(axis,"Open tipper bed floor",whole,new(size.x*.965f,.055f,4.10f),vehicleEnamel,false);
-                ExpandedBox(axis,"Tipper left wall",whole+new Vector3(-.784f,.32f,0),new(.052f,.63f,4.10f),vehicleEnamel,false);
-                ExpandedBox(axis,"Tipper right wall",whole+new Vector3(.784f,.32f,0),new(.052f,.63f,4.10f),vehicleEnamel,false);
-                ExpandedBox(axis,"Tipper tailgate",whole+new Vector3(0,.31f,-2.04f),new(1.57f,.61f,.062f),vehicleEnamel,false);
+                renderer.sharedMaterial=name.EndsWith("_Dark")?dark:name.EndsWith("_Glass")?vehicleGlass:
+                    name.EndsWith("_Metal")?steel:name.EndsWith("_Red")?vehicleRed:
+                    name.EndsWith("_Amber")?vehicleAmber:name.EndsWith("_White")?vehicleWhite:vehicleEnamel;
+                if(excavator && name.StartsWith("ArmStick_"))renderer.transform.SetParent(dipper,true);
+                else if(excavator && name.StartsWith("Arm_"))renderer.transform.SetParent(axis,true);
+                else if(excavator && name.StartsWith("Upper_"))renderer.transform.SetParent(slew,true);
+                else if(excavator && name.StartsWith("Bucket_"))renderer.transform.SetParent(curl,true);
+                else if(!excavator && name.StartsWith("Bed_"))renderer.transform.SetParent(axis,true);
+                else if(!excavator && name.StartsWith("Wheel"))wheels.Add(renderer.transform);
             }
             if(!collision)return true;
             if(excavator){
@@ -72,18 +70,18 @@ namespace Freezer.Foundation
             }else{
                 ExpandedCollider(root,new(0,-.65f,0),new(size.x*.96f,.86f,size.z*.94f));
                 ExpandedCollider(root,new(0,.06f,1.94f),new(size.x*.94f,1.18f,1.13f));
-                var bottom=axis.InverseTransformPoint(root.TransformPoint(new Vector3(0,-.36f,-.56f)));
-                ExpandedCollider(axis,bottom,new(size.x*.965f,.055f,4.10f));
-                ExpandedCollider(axis,bottom+new Vector3(-.784f,.32f,0),new(.052f,.63f,4.10f));
-                ExpandedCollider(axis,bottom+new Vector3(.784f,.32f,0),new(.052f,.63f,4.10f));
-                ExpandedCollider(axis,bottom+new Vector3(0,.31f,-2.04f),new(1.57f,.61f,.062f));
+                var bottom=axis.InverseTransformPoint(root.TransformPoint(TruckBedFloor));
+                ExpandedCollider(axis,bottom,new(1.28f,.055f,3.08f));
+                ExpandedCollider(axis,bottom+new Vector3(-.655f,.43f,0),new(.052f,.85f,3.08f));
+                ExpandedCollider(axis,bottom+new Vector3(.655f,.43f,0),new(.052f,.85f,3.08f));
+                ExpandedCollider(axis,bottom+new Vector3(0,.42f,-1.52f),new(1.35f,.86f,.062f));
             }
             var state=root.gameObject.AddComponent<WorkshopVehicleState>();
             state.Slew=excavator?slew:null;state.MovingFrame=axis;state.Dipper=dipper;state.Bucket=curl;
             state.Wheels.AddRange(wheels);
             var cargo=new GameObject("Textured soil load");
             cargo.transform.SetParent(excavator?curl:axis,false);
-            cargo.transform.position=root.TransformPoint(excavator?new(-.068f,-.81f,1.45f):new(0,-.31f,-.56f));
+            cargo.transform.position=root.TransformPoint(excavator?new(.220f,-.666f,1.306f):TruckBedFloor+Vector3.up*.045f);
             cargo.AddComponent<MeshFilter>().sharedMesh=WorkshopSoilLoadMesh();
             if(!vehicleSoil){
                 vehicleSoil=Surface("brown_mud_dry",new(.37f,.27f,.20f),.08f,0,Vector2.one);
@@ -177,7 +175,7 @@ namespace Freezer.Foundation
             state.Cargo.gameObject.SetActive(state.Soil>SoilNoiseEpsilon);
             float footprint=Mathf.Lerp(.34f,1f,Mathf.Sqrt(fill));
             state.Cargo.localScale=machine.Stock==StockKind.Excavator?
-                new Vector3(.30f*footprint,.14f*fill,.21f*footprint):new Vector3(1.47f*footprint,.61f*fill,3.79f*footprint);
+                new Vector3(.34f*footprint,.14f*fill,.28f*footprint):new Vector3(1.16f*footprint,.66f*fill,2.93f*footprint);
         }
         bool CanLiftWorkshopMachine(SiteObject item)=>!item || item.IsTool || !WorkshopMachine(item.Stock);
         bool MoveWorkshopMachine(SiteObject vehicle, Vector2 move, float step)
@@ -227,8 +225,8 @@ namespace Freezer.Foundation
             return true;
         }
         static Vector3 WorkshopMachineViewOffset(SiteObject vehicle)=>
-            vehicle.Stock==StockKind.Excavator?new Vector3(-.26f,vehicle.Extents.y*.52f,-.32f):
-                new Vector3(-.35f,vehicle.Extents.y*.55f,1.91f);
+            vehicle.Stock==StockKind.Excavator?new Vector3(-.16f,vehicle.Extents.y*.52f,-.57f):
+                new Vector3(-.28f,vehicle.Extents.y*.55f,1.85f);
         void PositionWorkshopDriver()
         {
             if(!workshopDriver || !walker || !eyes)return;

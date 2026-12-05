@@ -16,6 +16,16 @@ namespace Freezer.Foundation
         Vector3 bulkPreviousRim,scoopOrigin;
         float bulkActionTime;
         bool bulkScoopArmed;
+        SiteObject pendingBulkBucket;
+        const int BulkLandingProbes=7, MaxDirtLandingCells=3;
+        readonly Vector3[] pendingBulkLandings=new Vector3[BulkLandingProbes];
+        readonly Vector2Int[] bulkDirtCells=new Vector2Int[MaxDirtLandingCells];
+        readonly Vector3[] bulkDirtPoints=new Vector3[MaxDirtLandingCells];
+        readonly int[] bulkDirtWeights=new int[MaxDirtLandingCells];
+        readonly RaycastHit[] settledBulkContacts=new RaycastHit[BulkLandingProbes];
+        Vector3 pendingBulkHeading;
+        int pendingBulkCargo,pendingBulkHits;
+        float pendingBulkSeconds;
         readonly RaycastHit[] bulkSurfaceHits=new RaycastHit[32];
 
         static bool IsBulkBucketOption(int kind)=>kind>=EmptyBucketMaterialId && kind<=DirtBucketMaterialId;
@@ -151,18 +161,190 @@ namespace Freezer.Foundation
                 if(obj && (obj==bucket || obj==held || obj==leftHeld))continue;
                 if(!surface.collider || h.distance<surface.distance)surface=h;
             }
-            if(!surface.collider || surface.normal.y<.38f)return false;
-            // Static floor/ground and settled material piles are valid. Don't leave a world-anchored
-            // deposit floating above a movable plank, or use the bucket through that plank.
-            var item=surface.collider.GetComponentInParent<SiteObject>();
-            return !item?surface.collider.attachedRigidbody==null:item.Stock==StockKind.Concrete || IsLooseBulkPatch(item.Stock);
+            if(surface.collider && !IsBulkReceivingSurface(surface))return false;
+            return surface.collider && surface.normal.y>=.38f;
         }
-        bool TryPlaceBulkPatch(int cargo,RaycastHit hit,float soilAmount)
+        static bool IsBulkReceivingSurface(RaycastHit hit)
+        {
+            if(!hit.collider)return false;
+            var item=hit.collider.GetComponentInParent<SiteObject>();
+            return !item?hit.collider.attachedRigidbody==null:item.Stock==StockKind.Concrete || IsLooseBulkPatch(item.Stock);
+        }
+        // Follow a small ballistic path off the low rim. An obstruction blocks the direct path;
+        // search close to its edge for a supported low point instead of pouring through it.
+        bool TryBulkPourLanding(Vector3 lip,Vector3 velocity,SiteObject bucket,int cargo,out RaycastHit landing,int spreadChecks=6)
+        {
+            landing=default;
+            if(!FinitePoint(lip) || !InSite(lip))return false;
+            const float step=.055f;
+            Vector3 start=lip;
+            for(int i=0;i<19;i++){
+                var end=start+velocity*step+Physics.gravity*(.5f*step*step);
+                var delta=end-start;
+                int n=Physics.RaycastNonAlloc(start,delta.normalized,bulkSurfaceHits,delta.magnitude,
+                    Physics.DefaultRaycastLayers & ~(1<<5),QueryTriggerInteraction.Ignore);
+                if(n==bulkSurfaceHits.Length)return false;
+                RaycastHit contact=default;
+                for(int k=0;k<n;k++){
+                    var hit=bulkSurfaceHits[k];
+                    if(!hit.collider || hit.collider==walker)continue;
+                    var item=hit.collider.GetComponentInParent<SiteObject>();
+                    if(item && (item==bucket || item==held || item==leftHeld))continue;
+                    if(!contact.collider || hit.distance<contact.distance)contact=hit;
+                }
+                if(contact.collider){
+                    if(contact.normal.y>=.38f && IsBulkReceivingSurface(contact))landing=contact;
+                    // Only settle into accessible adjacent gaps. Check that the short horizontal
+                    // path is clear so earth walls and narrow trench edges are respected.
+                    var centre=contact.point;
+                    var across=new Vector3(velocity.x,0,velocity.z).normalized;
+                    if(across==Vector3.zero)across=Vector3.forward;
+                    var lateral=Vector3.Cross(Vector3.up,across);
+                    float radius=cargo==WaterCargo?.29f:cargo==GravelCargo?.21f:.17f;
+                    for(int a=0;a<spreadChecks;a++){
+                        float angle=a*2*Mathf.PI/Mathf.Max(1,spreadChecks);
+                        var offset=(across*Mathf.Cos(angle)+lateral*Mathf.Sin(angle))*radius;
+                        var edge=centre+Vector3.up*.045f;
+                        if(Physics.Raycast(edge,offset.normalized,offset.magnitude,Physics.DefaultRaycastLayers & ~(1<<5),QueryTriggerInteraction.Ignore))continue;
+                        if(TryBulkSurface(edge+offset,bucket,1.35f,out var lower) &&
+                            (!landing.collider || lower.point.y<landing.point.y-.012f))landing=lower;
+                    }
+                    return landing.collider && InSite(landing.point) && landing.point.y<=lip.y+.005f;
+                }
+                start=end;velocity+=Physics.gravity*step;
+            }
+            return false;
+        }
+        static Vector3 BulkGrainSpread(int index)
+        {
+            if(index==0)return Vector3.zero;
+            float angle=(index-1)*2.399963f;
+            float spread=.30f+(index%3)*.12f;
+            return new Vector3(Mathf.Cos(angle),-.16f,Mathf.Sin(angle))*spread;
+        }
+        int GatherBulkLandings(Vector3 lip,Vector3 velocity,SiteObject bucket,int cargo)
+        {
+            int count=0;
+            for(int i=0;i<BulkLandingProbes;i++){
+                var spread=BulkGrainSpread(i);
+                if(TryBulkPourLanding(lip+spread*.04f,velocity+spread,bucket,cargo,out var landing,i==0?6:3))
+                    pendingBulkLandings[count++]=landing.point;
+            }
+            return count;
+        }
+        bool SettleBulkLanding(SiteObject bucket)
+        {
+            if(!bucket || !pieces.Contains(bucket) || BucketCargo(bucket)!=pendingBulkCargo)return false;
+            int count=0,cargo=pendingBulkCargo;
+            var centre=Vector3.zero;
+            for(int i=0;i<pendingBulkHits;i++){
+                if(!TryBulkSurface(pendingBulkLandings[i]+Vector3.up*.18f,bucket,.44f,out var hit))continue;
+                settledBulkContacts[count++]=hit;centre+=hit.point;
+            }
+            if(count==0)return false;
+            centre/=count;
+            int nearest=0;
+            for(int i=1;i<count;i++)if((settledBulkContacts[i].point-centre).sqrMagnitude<
+                (settledBulkContacts[nearest].point-centre).sqrMagnitude)nearest=i;
+            if(cargo==DirtCargo && settledBulkContacts[nearest].collider is TerrainCollider){
+                // Feed representative grains into the terrain cells they really reached,
+                // while the normal saved soil records conserve and replay the actual volume.
+                int cells=0,total=0;
+                for(int i=0;i<count;i++){
+                    var hit=settledBulkContacts[i];
+                    if(!(hit.collider is TerrainCollider) || !SoilCoordinates(hit.point,out var x,out var z))continue;
+                    var cell=new Vector2Int(x,z);int slot=0;
+                    while(slot<cells && bulkDirtCells[slot]!=cell)slot++;
+                    if(slot==cells && cells<MaxDirtLandingCells){
+                        cells++;bulkDirtCells[slot]=cell;bulkDirtPoints[slot]=hit.point;bulkDirtWeights[slot]=0;
+                    }
+                    if(slot<cells){bulkDirtWeights[slot]++;total++;}
+                }
+                int measures=BucketQuantity(bucket);
+                float amount=bucket.BucketSoil/measures,used=0;
+                for(int i=0;i<cells;i++){
+                    float share=amount*bulkDirtWeights[i]/total;
+                    if(share>SoilNoiseEpsilon)used+=DepositSoil(bulkDirtPoints[i],share,true);
+                }
+                if(used<=SoilNoiseEpsilon)return false;
+                used=Mathf.Min(used,amount);
+                bool drained=used>=amount-SoilNoiseEpsilon;
+                SetBucketCargo(bucket,cargo,drained?measures-1:measures,Mathf.Max(0,bucket.BucketSoil-used));
+                crewRevision++;
+                PlayWorkshopCue(WorkshopCue.SoilDump,settledBulkContacts[nearest].point);
+                return true;
+            }
+            // Aggregate the impact cloud into one saved and recoverable measure. The footprint
+            // follows the physical spread axis without adding fields to a world or relay packet.
+            Vector3 planarHeading=Vector3.ProjectOnPlane(pendingBulkHeading,Vector3.up);
+            var strongest=planarHeading;float spreadWidth=.022f;
+            for(int i=0;i<count;i++)for(int j=i+1;j<count;j++){
+                var offset=Vector3.ProjectOnPlane(settledBulkContacts[j].point-settledBulkContacts[i].point,Vector3.up);
+                if(offset.sqrMagnitude>spreadWidth){strongest=offset;spreadWidth=offset.sqrMagnitude;}
+            }
+            var yaw=strongest.sqrMagnitude>1e-6f?Quaternion.LookRotation(strongest):Quaternion.identity;
+            return PourBucketAt(bucket,settledBulkContacts[nearest],yaw);
+        }
+        readonly ParticleSystem[] bulkFlights=new ParticleSystem[DirtCargo+1];
+        ParticleSystem BulkFlights(int cargo)
+        {
+            if(bulkFlights[cargo])return bulkFlights[cargo];
+            var stream=new GameObject(CargoName(cargo)+" falling particles");
+            stream.SetActive(false);stream.transform.SetParent(transform,false);
+            var system=stream.AddComponent<ParticleSystem>();
+            var main=system.main;
+            main.playOnAwake=false;main.loop=false;main.duration=1.25f;main.maxParticles=64;
+            main.simulationSpace=ParticleSystemSimulationSpace.World;
+            main.gravityModifier=1;main.startLifetime=1.15f;main.startSpeed=0;
+            var emission=system.emission;emission.enabled=false;
+            var shape=system.shape;shape.enabled=false;
+            var collision=system.collision;
+            collision.enabled=true;collision.type=ParticleSystemCollisionType.World;
+            collision.mode=ParticleSystemCollisionMode.Collision3D;
+            collision.quality=ParticleSystemCollisionQuality.Medium;
+            collision.collidesWith=Physics.DefaultRaycastLayers & ~(1<<5);
+            collision.enableDynamicColliders=false;
+            collision.radiusScale=.45f;collision.bounce=cargo==GravelCargo?.18f:.04f;
+            collision.dampen=.70f;collision.lifetimeLoss=.52f;
+            var renderer=stream.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode=ParticleSystemRenderMode.Mesh;
+            renderer.mesh=BulkGrainMesh();renderer.sharedMaterial=BulkMaterial(cargo);
+            stream.SetActive(true);bulkFlights[cargo]=system;
+            return system;
+        }
+        Mesh bulkGrainMesh;
+        Mesh BulkGrainMesh()
+        {
+            if(bulkGrainMesh)return bulkGrainMesh;
+            bulkGrainMesh=new Mesh{name="Low-poly falling material grain",
+                vertices=new[]{Vector3.up,Vector3.right,Vector3.forward*.73f,Vector3.left*.85f,Vector3.back,Vector3.down*.68f},
+                triangles=new[]{0,2,1,0,3,2,0,4,3,0,1,4,5,1,2,5,2,3,5,3,4,5,4,1}};
+            bulkGrainMesh.RecalculateNormals();bulkGrainMesh.RecalculateBounds();bulkGrainMesh.UploadMeshData(true);
+            return bulkGrainMesh;
+        }
+        void EmitBulkPour(int cargo,Vector3 lip,Vector3 velocity,int count)
+        {
+            var system=BulkFlights(cargo);
+            if(!system.isPlaying)system.Play();
+            float width=cargo==GravelCargo?.013f:cargo==WaterCargo?.009f:.006f;
+            for(int i=0;i<count;i++){
+                float angle=i*2.399963f+bulkActionTime;
+                var drift=i<BulkLandingProbes?BulkGrainSpread(i):new Vector3(Mathf.Sin(angle),-.35f,Mathf.Cos(angle));
+                float noise=.32f+((i*17)%13)/25f;
+                var grain=new ParticleSystem.EmitParams {
+                    position=lip+drift*.04f,velocity=velocity+drift*(i<BulkLandingProbes?1f:noise),
+                    startSize=width*(.58f+noise),startLifetime=.8f+noise*.6f,
+                    rotation3D=drift*(i*49f)
+                };
+                system.Emit(grain,1);
+            }
+        }
+        bool TryPlaceBulkPatch(int cargo,RaycastHit hit,float soilAmount,Quaternion? alignment=null)
         {
             if(pieces.Count>=400 || !hit.collider || cargo==EmptyCargo)return false;
             var stock=PatchForCargo(cargo);
             var size=stock==StockKind.GravelPatch?GravelPatchSize:BulkPatchSize;
-            var piece=Spawn(stock,size,hit.point+Vector3.up*(size.y*.35f),Quaternion.identity);
+            var piece=Spawn(stock,size,hit.point+Vector3.up*(size.y*.35f),alignment??Quaternion.identity);
             piece.BucketSoil=cargo==DirtCargo?soilAmount:0;
             return true;
         }
@@ -196,7 +378,7 @@ namespace Freezer.Foundation
             PlayWorkshopCue(cargo==GravelCargo?WorkshopCue.GravelScoop:WorkshopCue.SoilScoop,surface.point);
             return true;
         }
-        bool PourBucketAt(SiteObject bucket,RaycastHit surface)
+        bool PourBucketAt(SiteObject bucket,RaycastHit surface,Quaternion? alignment=null)
         {
             if(!bucket || !surface.collider)return false;
             int count=BucketQuantity(bucket),cargo=BucketCargo(bucket);
@@ -209,7 +391,7 @@ namespace Freezer.Foundation
                 bool drained=portion>=bucket.BucketSoil/count-SoilNoiseEpsilon;
                 SetBucketCargo(bucket,cargo,drained?count-1:count,Mathf.Max(0,bucket.BucketSoil-portion));
             }else{
-                if(!TryPlaceBulkPatch(cargo,surface,portion))return false;
+                if(!TryPlaceBulkPatch(cargo,surface,portion,alignment))return false;
                 SetBucketCargo(bucket,cargo,count-1,Mathf.Max(0,bucket.BucketSoil-portion));
             }
             crewRevision++;
@@ -222,7 +404,15 @@ namespace Freezer.Foundation
         }
         void TickBulkBucket(SiteObject right,SiteObject left,float dt)
         {
-            if(CrewGuest || !hardwareXR){ResetBulkBucketMotion();return;}
+            if(CrewGuest || !hardwareXR){ResetBulkBucketMotion();pendingBulkBucket=null;return;}
+            if(pendingBulkBucket){
+                pendingBulkSeconds-=dt;
+                if(pendingBulkSeconds<=0){
+                    var pouring=pendingBulkBucket;
+                    pendingBulkBucket=null;
+                    if(SettleBulkLanding(pouring))Feedback(.12f);
+                }
+            }
             var bucket=right && !right.IsTool && IsCargoBucket(right.Stock)?right:
                 left && !left.IsTool && IsCargoBucket(left.Stock)?left:null;
             if(!bucket){ResetBulkBucketMotion();return;}
@@ -235,14 +425,28 @@ namespace Freezer.Foundation
             bulkPreviousRim=rim;
             if(moved>.28f){bulkScoopArmed=false;bulkActionTime=0;return;}
             bulkActionTime+=Mathf.Clamp(dt,0,.10f);
-            // Open end forward and close to a surface, then drag it through the material.
-            // Hold upside down for a short beat to pour one measure instead of accidental spills.
-            if(up<.18f && BucketQuantity(bucket)>0){
+            // Tip the open edge to pour, with a brief dwell to prevent spills while carrying.
+            if(up<.36f && BucketQuantity(bucket)>0){
                 bulkScoopArmed=false;
-                if(bulkActionTime>=.45f && TryBulkSurface(rim+Vector3.up*.04f,bucket,4f,out var receiving) && PourBucketAt(bucket,receiving)){
-                    bulkActionTime=0;Feedback(.12f);
+                if(!pendingBulkBucket && bulkActionTime>=.23f && pieces.Count<400){
+                    bulkActionTime=0;
+                    var axis=bucket.transform.up;
+                    var downward=Vector3.ProjectOnPlane(Vector3.down,axis).normalized;
+                    var aperture=BucketAperture(bucket);
+                    var lip=aperture+downward*(Mathf.Min(off.size.x,off.size.z)*.39f);
+                    var velocity=axis*.65f+Vector3.down*.38f;
+                    int cargo=BucketCargo(bucket);
+                    int samples=GatherBulkLandings(lip,velocity,bucket,cargo);
+                    if(samples>0){
+                        float lowest=pendingBulkLandings[0].y;
+                        for(int i=1;i<samples;i++)lowest=Mathf.Min(lowest,pendingBulkLandings[i].y);
+                        float drop=Mathf.Max(0,lip.y-lowest);
+                        pendingBulkBucket=bucket;pendingBulkCargo=cargo;pendingBulkHits=samples;pendingBulkHeading=velocity;
+                        pendingBulkSeconds=Mathf.Clamp(Mathf.Sqrt(2*drop/9.81f)-.06f,.12f,.85f);
+                        EmitBulkPour(cargo,lip,velocity,cargo==GravelCargo?32:cargo==WaterCargo?28:38);
+                    }
                 }
-            }else if(up>=.18f && up<.77f && TryBulkSurface(rim+Vector3.up*.09f,bucket,.29f,out var source)){
+            }else if(up>=.36f && up<.77f && TryBulkSurface(rim+Vector3.up*.09f,bucket,.29f,out var source)){
                 if(!bulkScoopArmed){bulkScoopArmed=true;scoopOrigin=rim;bulkActionTime=0;}
                 var travel=rim-scoopOrigin;travel.y=0;
                 if(bulkActionTime>=.12f && travel.sqrMagnitude>=.045f*.045f && ScoopBucketAt(bucket,source)){
@@ -271,6 +475,20 @@ namespace Freezer.Foundation
             Require(TryBulkSurface(p+Vector3.up*.8f,null,1.15f,out var ground) && ground.collider is TerrainCollider,
                 "Bucket fixture could not find flat outdoor terrain.");
             var bucket=Spawn(StockKind.MaterialBucket,AggregateBucketSize,p+Vector3.up*.95f,Quaternion.identity);
+            // The falling stream is selected from the tilted lip, rather than a vertical ray
+            // down from the bucket's origin. On level ground its impact should lie ahead.
+            var lip=p+Vector3.up*.87f;
+            Require(TryBulkPourLanding(lip,new Vector3(.9f,-.36f,0),bucket,GravelCargo,out var gravelImpact) &&
+                gravelImpact.collider is TerrainCollider && gravelImpact.point.x>=lip.x+.14f &&
+                Mathf.Abs(gravelImpact.point.y-SoilElevation(gravelImpact.point))<.09f,
+                "Airborne gravel did not land ahead of a tilted lip on the ground.");
+            int scattered=GatherBulkLandings(lip,new Vector3(.9f,-.36f,0),bucket,GravelCargo);
+            Require(scattered>=3 && scattered<=BulkLandingProbes &&
+                Array.Exists(pendingBulkLandings,point=>point!=Vector3.zero &&
+                    (point-pendingBulkLandings[0]).sqrMagnitude>.02f*.02f),
+                "Individual gravel trajectories did not produce distinct bounded landing samples.");
+            Require(BulkFlights(GravelCargo).main.maxParticles==64 && BulkFlights(WaterCargo).collision.enabled,
+                "Bucket stream exceeded its particle budget or omitted world collisions.");
             int first=surveyCuts.Count;
             Require(ScoopBucketAt(bucket,ground) && BucketCargo(bucket)==DirtCargo && bucket.BucketSoil>.05f &&
                 surveyCuts.Count==first+1 && surveyCuts[first].DeepScoop,"Empty bucket did not recover a larger scoop of dirt.");

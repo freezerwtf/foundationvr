@@ -122,15 +122,15 @@ namespace Freezer.Foundation
         Transform AddAggregateMesh(Transform parent,Vector3 offset,Vector3 size)
         {
             if(!aggregateDepositMesh){
-                var vertices=new List<Vector3>(288);var indices=new List<int>(1152);
+                var vertices=new List<Vector3>(864);var indices=new List<int>(3456);
                 Vector3[] chip={Vector3.up,Vector3.right,Vector3.forward,Vector3.left,Vector3.back,Vector3.down};
                 int[] triangles={0,2,1,0,3,2,0,4,3,0,1,4,5,1,2,5,2,3,5,3,4,5,4,1};
-                for(int j=0;j<48;j++){
-                    float angle=j*2.399963f,radial=Mathf.Sqrt((j+.5f)/48f);
+                for(int j=0;j<144;j++){
+                    float angle=j*2.399963f,radial=Mathf.Sqrt((j+.5f)/144f);
                     Vector3 p=new(Mathf.Cos(angle)*radial*.45f,-.05f+radial*.10f,Mathf.Sin(angle)*radial*.44f);
                     var r=Quaternion.Euler(0,35f*j,0);
                     int offsetIndex=vertices.Count;
-                    foreach(var v in chip)vertices.Add(p+r*Vector3.Scale(v,new(.073f,.25f+(j%3)*.05f,.068f)));
+                    foreach(var v in chip)vertices.Add(p+r*Vector3.Scale(v,new(.021f,.21f+(j%3)*.035f,.019f)));
                     foreach(int i in triangles)indices.Add(offsetIndex+i);
                 }
                 aggregateDepositMesh=new Mesh{name="Batched gravel stones"};

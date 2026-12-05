@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 
 const {checkName,readName,namePattern,reservedName}=require('./name-policy');
+const { isMetaId, metaIdentityDigest } = require('./meta-user-verifier');
 const credentialPattern = /^[A-F0-9]{32,64}$/;
 const idPattern = /^[a-f0-9]{32}$/;
 const day = 86_400_000;
@@ -14,23 +15,24 @@ function equalProof(a, b) {
     /^[a-f0-9]{64}$/.test(a) && /^[a-f0-9]{64}$/.test(b) &&
     crypto.timingSafeEqual(Buffer.from(a,'hex'), Buffer.from(b,'hex'));
 }
-function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccount, staffAccountIds }) {
-  const profiles = new Map(), byProof = new Map(), byId = new Map(), holds = new Map();
+function createProfiles({ file, ownerProof, clock=Date.now, staffAccountIds, metaAppId, metaOwnerUserId, metaStaffUserIds }) {
+  const profiles = new Map(), byProof = new Map(), byId = new Map(), byMeta = new Map(), holds = new Map();
   let migrated=false;
   if (file && fs.existsSync(file)) for (const data of JSON.parse(fs.readFileSync(file,'utf8'))) {
     if (!data || !namePattern.test(data.username) || !/^[a-f0-9]{64}$/.test(data.proof))
       throw new Error('Invalid Foundation profiles database');
     const key=data.username.toLowerCase();
     if (!data.accountId) {data.accountId=randomId();migrated=true;}
-    if (data.isStudioOwner===undefined) {data.isStudioOwner=key===reservedName;migrated=true;}
+    if (data.isStudioOwner===undefined) {data.isStudioOwner=false;migrated=true;}
     if (!Number.isFinite(data.renamedAt)) {data.renamedAt=0;migrated=true;}
     if (!Array.isArray(data.formerNames)) {data.formerNames=[];migrated=true;}
     if(typeof data.plusBadgeOptIn!=="boolean"){data.plusBadgeOptIn=false;migrated=true;}
     if (!idPattern.test(data.accountId) || typeof data.isStudioOwner!=='boolean' ||
-        (key===reservedName && !data.isStudioOwner) || profiles.has(key) ||
+        (data.metaIdentity !== undefined && (!/^[a-f0-9]{64}$/.test(data.metaIdentity) || byMeta.has(data.metaIdentity))) ||
+        profiles.has(key) ||
         byId.has(data.accountId) || byProof.has(data.proof))
       throw new Error('Invalid or duplicated Foundation account');
-    profiles.set(key,data);byProof.set(data.proof,data);byId.set(data.accountId,data);
+    profiles.set(key,data);byProof.set(data.proof,data);byId.set(data.accountId,data); if(data.metaIdentity)byMeta.set(data.metaIdentity,data);
     for(const hold of data.formerNames){
       if(!hold || !namePattern.test(hold.name) || !Number.isFinite(hold.availableAt))throw new Error('Invalid Foundation username reservation');
       if(hold.availableAt>clock())holds.set(hold.name.toLowerCase(),{accountId:data.accountId,availableAt:hold.availableAt});
@@ -53,22 +55,23 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
     ? staffAccountIds.trim().split(/[\s,]+/).filter(Boolean) : [];
   const staff=staffEntries.length<=500 && staffEntries.every(id=>idPattern.test(id))
     ? new Set(staffEntries.filter(id=>byId.has(id))) : new Set();
-  const isOwner = data => Boolean(data?.isStudioOwner && equalProof(data.proof,ownerProof));
-  const isStaff = data => Boolean(data && !data.isStudioOwner && byId.get(data.accountId)===data && staff.has(data.accountId));
+  const metaOwner = isMetaId(metaOwnerUserId) ? metaIdentityDigest(metaAppId,metaOwnerUserId) : null;
+  const metaStaffEntries = typeof metaStaffUserIds==='string' && metaStaffUserIds.length<=11000
+    ? metaStaffUserIds.trim().split(/[\s,]+/).filter(Boolean) : [];
+  const metaStaff = metaStaffEntries.length<=500 && metaStaffEntries.every(isMetaId)
+    ? new Set(metaStaffEntries.map(id=>metaIdentityDigest(metaAppId,id)).filter(Boolean)) : new Set();
+  // Explicit constructor-only legacy fixtures; production grants come only from verified Meta links.
+  const isLegacyOwner = data => Boolean(data?.isStudioOwner && equalProof(data.proof,ownerProof));
+  const isMetaOwner = data => Boolean(metaOwner && data?.metaIdentity===metaOwner);
+  const isMetaStaff = data => Boolean(data?.metaIdentity && !isMetaOwner(data) && metaStaff.has(data.metaIdentity));
+  const isOwner = data => isMetaOwner(data) || isLegacyOwner(data);
+  const isStaff = data => isMetaStaff(data) || Boolean(data && !isOwner(data) && byId.get(data.accountId)===data && staff.has(data.accountId));
   function authenticate(key) {
     if (typeof key !== 'string' || !credentialPattern.test(key)) return null;
     const data = byProof.get(digest(key));
-    return data && (!data.isStudioOwner || isOwner(data)) ? data : null;
+    return data && (!(data.isStudioOwner || data.username.toLowerCase()===reservedName) || isOwner(data)) ? data : null;
   }
-  function paidPlusUntil(data) {
-    if(typeof verifiedPlusForAccount!=='function' || !data)return 0;
-    try {
-      // Trusted server-side cache/adapter only. Never infer this from client profile fields or local receipts.
-      const expiry=verifiedPlusForAccount(data.accountId);
-      return Number.isSafeInteger(expiry) && expiry>clock() ? expiry : 0;
-    }catch{return 0;}
-  }
-  function cooldown(data) { return (isOwner(data) || paidPlusUntil(data)>clock()?15:30)*day; }
+  const renameCooldown=15*day;
   function availableName(name,data) {
     if(name===reservedName && !isOwner(data))throw new Error('This username is reserved.');
     const person=profiles.get(name);
@@ -83,10 +86,9 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
   }
   function changeColors(data,msg) {
     const {shirt,pants}=colors(msg);
-    const optIn=typeof msg.plusBadgeOptIn==='boolean'?msg.plusBadgeOptIn:data.plusBadgeOptIn;
-    if(data.shirt===shirt && data.pants===pants && data.plusBadgeOptIn===optIn)return;
-    const previous={shirt:data.shirt,pants:data.pants,plusBadgeOptIn:data.plusBadgeOptIn};
-    Object.assign(data,{shirt,pants,plusBadgeOptIn:optIn});
+    if(data.shirt===shirt && data.pants===pants)return;
+    const previous={shirt:data.shirt,pants:data.pants};
+    Object.assign(data,{shirt,pants});
     try { save(); } catch(e) {Object.assign(data,previous);throw e;}
   }
   function claim(msg) {
@@ -98,16 +100,45 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
       if(current.username.toLowerCase()!==name)throw new Error('Use Change username to update an existing profile.');
       changeColors(current,msg);return current;
     }
+    return createAccount(msg,proof,name,undefined);
+  }
+  function createAccount(msg,proof,name,metaIdentity) {
     const studio=equalProof(proof,ownerProof);
-    checkName(username,studio);
-    if(studio && name!==reservedName)throw new Error('Set up the reserved studio username first.');
-    const data={accountId:randomId(),username:studio?'Freezer.wtf':username,proof,isStudioOwner:studio,renamedAt:0,formerNames:[],plusBadgeOptIn:false,...colors(msg)};
+    const metaFields=metaIdentity?{metaIdentity}:{};
+    const data={accountId:randomId(),username:name===reservedName?'Freezer.wtf':msg.username,proof,isStudioOwner:studio,renamedAt:0,formerNames:[],plusBadgeOptIn:false,...colors(msg),...metaFields};
+    checkName(msg.username,isOwner(data));
+    if(studio && !metaIdentity && name!==reservedName)throw new Error('Set up the reserved studio username first.');
     availableName(name,data);
     if(profiles.size>=10000)throw new Error('Player registration is currently full.');
     profiles.set(name,data);byProof.set(proof,data);byId.set(data.accountId,data);
+    if(metaIdentity)byMeta.set(metaIdentity,data);
     try { save(); }
-    catch(e){profiles.delete(name);byProof.delete(proof);byId.delete(data.accountId);throw e;}
+    catch(e){profiles.delete(name);byProof.delete(proof);byId.delete(data.accountId);if(metaIdentity)byMeta.delete(metaIdentity);throw e;}
     return data;
+  }
+  // The server must validate the fresh nonce with Meta before calling this.
+  // Raw app-scoped IDs are not persisted or sent in any profile response.
+  function linkVerifiedMeta(msg, userId) {
+    const metaIdentity=metaIdentityDigest(metaAppId,userId);
+    if(!metaIdentity)throw new Error('Meta linking is not configured.');
+    if(typeof msg.key!=='string'||!credentialPattern.test(msg.key))throw new Error('Invalid player credential.');
+    const proof=digest(msg.key), known=byProof.get(proof), linked=byMeta.get(metaIdentity);
+    // A legacy Owner row can be migrated only with its original profile key AND a valid proof
+    // for the configured Meta Owner. No migration is inferred from any spelling of its username.
+    const current=authenticate(msg.key) || (known?.isStudioOwner && metaIdentity===metaOwner ? known : null);
+    if(known && !current)throw new Error('Player account unavailable.');
+    if(linked && linked!==current)throw new Error('This Meta account is already linked to another Foundation profile.');
+    if(current) {
+      if(current.metaIdentity && current.metaIdentity!==metaIdentity)
+        throw new Error('This Foundation profile is already linked to another Meta account.');
+      if(current.metaIdentity===metaIdentity)return current;
+      // Username changes remain a separate deliberate operation.
+      current.metaIdentity=metaIdentity;byMeta.set(metaIdentity,current);
+      try{save();}catch(e){delete current.metaIdentity;byMeta.delete(metaIdentity);throw e;}
+      return current;
+    }
+    if(!msg.username)throw new Error('Choose a username to create a linked Foundation profile.');
+    return createAccount(msg,proof,readName(msg.username),metaIdentity);
   }
   function rename(msg) {
     const data=authenticate(msg.key);
@@ -115,7 +146,7 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
     const current=data.username.toLowerCase(), target=readName(msg.username), time=clock();
     checkName(msg.username,isOwner(data));
     if(current===target)throw new Error('Enter a different username.');
-    const nextAt=data.renamedAt?data.renamedAt+cooldown(data):0;
+    const nextAt=data.renamedAt?data.renamedAt+renameCooldown:0;
     if(nextAt>time)throw new Error('You can change your username in '+Math.ceil((nextAt-time)/day)+' days.');
     availableName(target,data);
     const previous={username:data.username,renamedAt:data.renamedAt,formerNames:data.formerNames};
@@ -131,19 +162,15 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
   }
   function publicProfile(data) {
     if (!data) return {};
-    const ownerBadge=isOwner(data), time=clock();
-    const plusBadgeUntil=data.plusBadgeOptIn?(ownerBadge?time+150_000:Math.min(time+150_000,paidPlusUntil(data))):0;
-    return {playerName:data.username,ownerBadge,staffBadge:isStaff(data),plusBadgeUntil,shirt:data.shirt,pants:data.pants};
+    return {playerName:data.username,ownerBadge:isOwner(data),staffBadge:isStaff(data),plusBadgeUntil:0,shirt:data.shirt,pants:data.pants};
   }
   function privateProfile(data) {
-    const paidUntil=paidPlusUntil(data), now=clock(), owner=isOwner(data);
-    return {...publicProfile(data),accountId:data.accountId,verifiedPlus:owner || paidUntil>now,
-      plusExpiresAt:owner?0:paidUntil,plusBadgeOptIn:data.plusBadgeOptIn,nextRenameAt:data.renamedAt?data.renamedAt+cooldown(data):0};
+    // Keep inert fields for older clients, but free access is not a simulated purchase or badge.
+    return {...publicProfile(data),accountId:data.accountId,metaLinked:Boolean(data.metaIdentity),freeWorkshopContent:true,
+      allPaidContent:false,verifiedPlus:false,plusExpiresAt:0,plusBadgeOptIn:false,
+      commerceEnabled:false,commerceState:'disabled',approvedPackSkus:[],approvedPlusSku:'',ownedPackSkus:[],commerceValidUntil:0,
+      nextRenameAt:data.renamedAt?data.renamedAt+renameCooldown:0};
   }
-  function workshopAccessMs(data) {
-    if (isOwner(data) || isStaff(data)) return 12_000;
-    return Math.max(0,Math.min(12_000,paidPlusUntil(data)-clock()));
-  }
-  return {claim,rename,authenticate,publicProfile,privateProfile,workshopAccessMs};
+  return {claim,rename,linkVerifiedMeta,authenticate,publicProfile,privateProfile};
 }
 module.exports = { createProfiles, digest };

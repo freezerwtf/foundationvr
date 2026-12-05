@@ -5,13 +5,13 @@ using UnityEngine.Rendering;
 
 namespace Freezer.Foundation
 {
-    // Visual-only local rig. It never writes to the camera, tracking anchors or colliders.
+    // Visual-only local and remote rig. It never writes to the camera, tracking anchors or colliders.
     internal sealed class RiggedWorkshopBody
     {
         readonly Transform model,head,hips;
         readonly Transform[] upperArm=new Transform[2],forearm=new Transform[2],wrist=new Transform[2];
         readonly Transform[] thigh=new Transform[2],shin=new Transform[2],foot=new Transform[2];
-        readonly Transform[] transforms; readonly Quaternion[] restRotation; readonly Vector3[] restPosition;
+        readonly Transform[] poseBones; readonly Quaternion[] restRotation; readonly Vector3 restModelPosition;
         readonly Vector3 modelScale; readonly float restEyeHeight; readonly bool localView;
         readonly GameObject instance;
         readonly List<Mesh> ownedMeshes=new List<Mesh>();
@@ -22,8 +22,6 @@ namespace Freezer.Foundation
             localView=limbsOnly;instance=UnityEngine.Object.Instantiate(prefab,parent,false);instance.name="Skinned work clothes";model=instance.transform;
             foreach(var animator in instance.GetComponentsInChildren<Animator>(true))animator.enabled=false;
             foreach(var collider in instance.GetComponentsInChildren<Collider>(true))collider.enabled=false;
-            transforms=instance.GetComponentsInChildren<Transform>(true);restRotation=new Quaternion[transforms.Length];restPosition=new Vector3[transforms.Length];
-            for(int i=0;i<transforms.Length;i++){restRotation[i]=transforms[i].localRotation;restPosition[i]=transforms[i].localPosition;}
             var importedRenderers=instance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if(importedRenderers.Length==0)throw new InvalidOperationException("Body has no skinned renderer.");
             string Normalize(string name)=>name.Replace(" ","").Replace(":","").Replace("_","");
@@ -51,6 +49,13 @@ namespace Freezer.Foundation
                 upperArm[i]=Find(side+"Arm",shortSide+"UpperArm");forearm[i]=Find(side+"ForeArm",shortSide+"Forearm");wrist[i]=Find(side+"Hand",shortSide+"Hand");
                 thigh[i]=Find(side+"UpLeg",shortSide+"Thigh");shin[i]=Find(side+"Leg",shortSide+"Calf");foot[i]=Find(side+"Foot",shortSide+"Foot");
             }
+            // Restore only joints actually driven by this solver, not every finger
+            // and accessory transform on every interpolated network render frame.
+            poseBones=new[]{head,upperArm[0],upperArm[1],forearm[0],forearm[1],
+                thigh[0],thigh[1],shin[0],shin[1],foot[0],foot[1]};
+            restRotation=new Quaternion[poseBones.Length];
+            for(int i=0;i<poseBones.Length;i++)restRotation[i]=poseBones[i].localRotation;
+            restModelPosition=model.localPosition;
             modelScale=model.localScale;
             restEyeHeight=parent.InverseTransformPoint(head.position).y;
             if(!float.IsFinite(restEyeHeight)||restEyeHeight<.5f||restEyeHeight>2.5f)throw new InvalidOperationException("Unexpected body import scale.");
@@ -173,36 +178,58 @@ namespace Freezer.Foundation
         }
 #if FOUNDATION_CREW_TEST
         public Vector3 TestWrist(bool left)=>wrist[left?0:1].position;
+        public Quaternion TestHeadRotation=>head.rotation;
+        public Vector3 TestAnkle=>foot[0].position;
+        public float TestLegLength=>Vector3.Distance(thigh[0].position,shin[0].position)+Vector3.Distance(shin[0].position,foot[0].position);
 #endif
 
         public void Pose(float eyeHeight,float calibratedHeight,bool seated,Vector3 leftWrist,Vector3 rightWrist,bool leftTracked,bool rightTracked,Quaternion? trackedHead=null)
         {
-            for(int i=0;i<transforms.Length;i++){transforms[i].localRotation=restRotation[i];transforms[i].localPosition=restPosition[i];}
-            float targetStanding=calibratedHeight/(seated?.72f:1f);
-            float scale=Mathf.Clamp(targetStanding/restEyeHeight,.88f,1.12f);
-            // Standing fit changes real leg segment lengths independently of the torso.
-            float scaledLeg=Mathf.Max(.35f,restEyeHeight*.47f*scale);
-            float legLength=Mathf.Clamp(1f+(targetStanding-restEyeHeight*scale)/scaledLeg,.73f,1.27f);
-            for(int i=0;i<2;i++){shin[i].localPosition*=legLength;foot[i].localPosition*=legLength;}
-            model.localScale=modelScale*scale;
-            // Leave the feet over the floor during a deep lean. The real HMD continues
-            // tracking freely while the visual pelvis has a finite crouch range.
-            float eyeDelta=eyeHeight-targetStanding;
-            float crouch=Mathf.Clamp01(-eyeDelta/(.62f*scale));
-            float pelvisDrop=seated?Mathf.Clamp(eyeDelta,-.27f,.17f):Mathf.Clamp(eyeDelta,-.36f*scale,.22f);
-            model.localPosition+=Vector3.up*pelvisDrop-Vector3.forward*(seated?0:.16f*crouch);
+            for(int i=0;i<poseBones.Length;i++)poseBones[i].localRotation=restRotation[i];
+            model.localPosition=restModelPosition;
+            var parent=model.parent;
+            // Fit in metres using the actual imported bone spacing. A hard scale cap
+            // compressed tall and short players into the same leg length.
+            float calibratedEye=Mathf.Clamp(calibratedHeight,.45f,2.5f);
+            float fit=Mathf.Min(2.5f,calibratedEye/(seated?.72f:1f));
+            float scale=fit/restEyeHeight;
+            if(model.localScale!=modelScale*scale)model.localScale=modelScale*scale;
+
+            // Capture the model's authored neutral ankle and boot axes before shifting
+            // the pelvis. A made-up fixed ankle height/stance bends standing knees.
+            float drop=Mathf.Clamp(fit-eyeHeight-.015f*scale,0f,(seated?.54f:.38f)*scale);
+            Vector3 leftAnkle=drop>0?parent.InverseTransformPoint(foot[0].position):default;
+            Vector3 rightAnkle=drop>0?parent.InverseTransformPoint(foot[1].position):default;
+            Quaternion leftBoot=drop>0?foot[0].rotation:default,rightBoot=drop>0?foot[1].rotation:default;
+            float crouch=Mathf.InverseLerp(.045f*scale,.44f*scale,drop);
+            model.localPosition-=Vector3.up*drop+Vector3.forward*((seated?.19f:.14f)*scale*crouch);
+
             for(int i=0;i<2;i++){
                 bool tracked=i==0?leftTracked:rightTracked;
                 if(tracked)AimChain(upperArm[i],forearm[i],wrist[i],i==0?leftWrist:rightWrist,model.TransformDirection(new Vector3(i==0?-.5f:.5f,-.8f,-.3f)));
-                float side=i==0?-1f:1f;
-                var parent=model.parent;
-                var target=parent.TransformPoint(new Vector3(side*.13f*scale,.10f,seated?.32f:.055f));
-                var kneePole=(parent.forward+parent.right*(side*.17f)).normalized;
-                Quaternion uprightFoot=foot[i].rotation;
-                AimChain(thigh[i],shin[i],foot[i],target,kneePole,.66f);
-                foot[i].rotation=uprightFoot;
+                // Retain the imported upright stance until there's a real crouch.
+                // Then bend forward over feet planted at their rest height.
+                if(drop>.002f){
+                    float side=i==0?-1f:1f;
+                    var ankle=i==0?leftAnkle:rightAnkle;
+                    if(seated)ankle.z+=.09f*scale*crouch;
+                    var kneePole=(parent.forward+parent.right*(side*.12f)).normalized;
+                    AimChain(thigh[i],shin[i],foot[i],parent.TransformPoint(ankle),kneePole,.57f);
+                    foot[i].rotation=i==0?leftBoot:rightBoot;
+                }
             }
-            if(!localView && trackedHead.HasValue)head.rotation=trackedHead.Value;
+            if(!localView && trackedHead.HasValue){
+                // The FBX head joint is not an XR device coordinate frame. Apply
+                // view motion as a delta to the authored bind rotation, not instead of it.
+                Quaternion relative=Quaternion.Inverse(parent.rotation)*trackedHead.Value;
+                var gaze=relative*Vector3.forward;
+                float pitch=Mathf.Atan2(-gaze.y,new Vector2(gaze.x,gaze.z).magnitude)*Mathf.Rad2Deg;
+                float yaw=Mathf.Atan2(gaze.x,gaze.z)*Mathf.Rad2Deg;
+                var noRoll=Quaternion.Euler(pitch,yaw,0);
+                float roll=Vector3.SignedAngle(noRoll*Vector3.up,relative*Vector3.up,gaze);
+                var motion=Quaternion.Euler(Mathf.Clamp(pitch,-62f,67f),Mathf.Clamp(yaw,-65f,65f),Mathf.Clamp(roll,-24f,24f));
+                head.rotation=parent.rotation*motion*Quaternion.Inverse(parent.rotation)*head.rotation;
+            }
         }
         static void AimChain(Transform upper,Transform lower,Transform end,Vector3 goal,Vector3 preferredBend,float minimumReach=0f)
         {

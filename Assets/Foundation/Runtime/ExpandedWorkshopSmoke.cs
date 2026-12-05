@@ -71,6 +71,28 @@ namespace Freezer.Foundation
                 Require(prop.GetComponentInChildren<MeshFilter>() && prop.GetComponentsInChildren<BoxCollider>().Length>=3,
                     "Licensed prop mesh or shape colliders missing: "+stock);
             }
+            Require(ConeSize.y<.50f && ValidExpandedStock(new PieceData{Stock=StockKind.TrafficCone,Size=LegacyConeSize}),
+                "Cone scale changed without preserving legacy saves.");
+            var cone=pieces.Single(p=>p.Stock==StockKind.TrafficCone);
+            Require(cone.GetComponentsInChildren<Renderer>().Any(x=>x.name.StartsWith("Dark") &&
+                    x.bounds.center.y<cone.transform.position.y-.13f),
+                "Traffic cone base is not planted below the tip.");
+            var scaffold=pieces.Single(p=>p.Stock==StockKind.Scaffold);
+            Require(CanCrewPlaceSharedStock(ScaffoldMaterialId,0,false) &&
+                    CanCrewPlaceSharedStock(21,0,false) && CanCrewPlaceSharedStock(32,0,false) &&
+                    !CanCrewPlaceSharedStock(ScaffoldMaterialId,99,false),
+                "Site stock must be free and still reject invalid variants.");
+            for(int group=0;group<FoundationWardrobeNames.Length;group++){
+                for(int variant=0;variant<FoundationWardrobeNames[group].Length;variant++)
+                    Require(CanEquipFoundationFinish(group,variant),"A wardrobe variant was not free.");
+                Require(!CanEquipFoundationFinish(group,FoundationWardrobeNames[group].Length),"Invalid wardrobe variant was accepted.");
+            }
+            Require(CanWriteWorldSlot(0) && CanWriteWorldSlot(29) && !CanWriteWorldSlot(30),
+                "All existing world slots must be free without changing save bounds.");
+            var scaffoldRung=ScaffoldLadderCentre+ScaffoldLadderFacing*new Vector3(0,LadderRungY(LadderSectionHeight,4),0);
+            Require(OnExtendableLadderRung(scaffold,scaffoldRung) &&
+                    !OnExtendableLadderRung(scaffold,Vector3.zero),
+                "Scaffold climb grip is not aligned with the end ladder.");
             var extension=Spawn(StockKind.Ladder,LadderSize(1),new Vector3(-7,5,-4),Quaternion.identity);
             Require(extension.GetComponentsInChildren<BoxCollider>().Length==22 &&
                 OnExtendableLadderRung(extension,new Vector3(0,LadderRungY(2.10f,8)+.45f,0)),
@@ -89,6 +111,12 @@ namespace Freezer.Foundation
             Require(bucket && bed && bucket.Bucket && bucket.Slew && bucket.Dipper && bed.MovingFrame &&
                 bucket.Bucket.parent==bucket.Dipper && bucket.Dipper.parent==bucket.MovingFrame &&
                 bucket.MovingFrame.parent==bucket.Slew,"Independent vehicle joints unavailable.");
+            Require(bucket.Slew.GetComponentsInChildren<Renderer>(true).Any(r=>r.name.StartsWith("Upper_")) &&
+                bucket.MovingFrame.GetComponentsInChildren<Renderer>(true).Any(r=>r.name.StartsWith("Arm_")) &&
+                bucket.Dipper.GetComponentsInChildren<Renderer>(true).Any(r=>r.name.StartsWith("ArmStick_")) &&
+                bucket.Bucket.GetComponentsInChildren<Renderer>(true).Any(r=>r.name.StartsWith("Bucket_")) &&
+                bed.MovingFrame.GetComponentsInChildren<Renderer>(true).Any(r=>r.name.StartsWith("Bed_")) && bed.Wheels.Count==6,
+                "Imported vehicle joints are not connected to the corresponding visible parts.");
             Require(bed.Cargo.GetComponent<MeshFilter>().sharedMesh.vertexCount==771,
                 "Truck bed is missing the textured packed-soil shape.");
             bucket.Soil=.18f;

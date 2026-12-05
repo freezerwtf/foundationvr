@@ -49,7 +49,10 @@ namespace Freezer.Foundation
         };
         static bool ValidExpandedStock(PieceData p)
         {
-            if(SitePropModel(p.Stock)!=null)return p.SupplyUnits==0 && (p.Size-SitePropSize(p.Stock)).sqrMagnitude<1e-6f && SitePropLoaded(p.Stock);
+            if(SitePropModel(p.Stock)!=null)
+                return p.SupplyUnits==0 && SitePropLoaded(p.Stock) &&
+                    ((p.Size-SitePropSize(p.Stock)).sqrMagnitude<1e-6f ||
+                     (p.Stock==StockKind.TrafficCone && (p.Size-LegacyConeSize).sqrMagnitude<1e-6f));
             if(p.Stock==StockKind.OSB){
                 if(p.SupplyUnits!=0)return false;
                 for(int i=0;i<3;i++){

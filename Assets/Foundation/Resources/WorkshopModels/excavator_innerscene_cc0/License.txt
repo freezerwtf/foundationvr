@@ -1,0 +1,5 @@
+Compact tracked excavator by Innerscene, CC0-1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+https://www.innerscene.com/tools/library/3d-parts/compact-tracked-excavator-76c41cd5
+https://www.innerscene.com/api/library/compact-tracked-excavator-76c41cd5/download
+Source GLB SHA-256: d7ab61533437b330b2107150092d10bf5f51fce66c1fb06ee554669a4eff4f17
+Adapted for Unity/Quest: transformed to Y-up and forward +Z; merged by articulation and finish, removed very small hardware and simplified dense wheels. Original materials mapped to runtime PBR finishes.

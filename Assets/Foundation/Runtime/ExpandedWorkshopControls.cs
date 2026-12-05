@@ -44,8 +44,8 @@ namespace Freezer.Foundation
         readonly SiteObject[] expandedBelt=new SiteObject[4];
         int ExpandedBeltOffset=>Mathf.Clamp(PlayerPrefs.GetInt("Foundation.beltOffset",0),-1,1);
         string ExpandedBeltPositionLabel=>ExpandedBeltOffset<0?"Shifted left":ExpandedBeltOffset>0?"Shifted right":"Centred";
-        void CycleExpandedBeltPosition(){if(HasFoundationPremium){PlayerPrefs.SetInt("Foundation.beltOffset",ExpandedBeltOffset==1?-1:ExpandedBeltOffset+1);PlayerPrefs.Save();DrawMenuPage();}}
-        void SwapExpandedBeltSide(int side){if(HasFoundationPremium && side>=0 && side<=1){int first=side*2;var item=expandedBelt[first];expandedBelt[first]=expandedBelt[first+1];expandedBelt[first+1]=item;DrawMenuPage();}}
+        void CycleExpandedBeltPosition(){PlayerPrefs.SetInt("Foundation.beltOffset",ExpandedBeltOffset==1?-1:ExpandedBeltOffset+1);PlayerPrefs.Save();DrawMenuPage();}
+        void SwapExpandedBeltSide(int side){if(side>=0 && side<=1){int first=side*2;var item=expandedBelt[first];expandedBelt[first]=expandedBelt[first+1];expandedBelt[first+1]=item;DrawMenuPage();}}
         string ExpandedBeltSlotLabel(int index)=>index>=0 && index<expandedBelt.Length && expandedBelt[index]?expandedBelt[index].Tool.ToString():"Empty";
         Vector3 ExpandedBeltPoint(int slot)
         {
@@ -58,7 +58,7 @@ namespace Freezer.Foundation
         bool TryStoreExpandedBelt(SiteObject tool,Transform hand)
         {
             if(!tool || !tool.IsTool || !tool.PaletteManaged || tool.Tool==ToolKind.Shovel ||
-                !hardwareXR || CrewGuest || atTitle || IsMainMenuOpen() || !hand || !HasFoundationPremium)return false;
+                !hardwareXR || CrewGuest || atTitle || IsMainMenuOpen() || !hand)return false;
             int closest=ClosestBeltSlot(hand.position,false);
             if(closest>=0){
                 expandedBelt[closest]=tool;
@@ -116,14 +116,20 @@ namespace Freezer.Foundation
             if(!ladder || !hand || !ladder.gameObject.activeInHierarchy || ladder==held || ladder==leftHeld ||
                ladder.Body.linearVelocity.sqrMagnitude>.09f || Mathf.Abs(ladder.transform.up.y)<.65f)return false;
             var point=ladder.transform.InverseTransformPoint(hand.position);
-            return Mathf.Abs(point.x)<ladder.Extents.x*.58f && Mathf.Abs(point.z)<ladder.Extents.z*.5f+.18f &&
-                Mathf.Abs(point.y)<ladder.Extents.y*.5f+.15f && Vector3.ProjectOnPlane(hand.position-eyes.position,Vector3.up).sqrMagnitude<.78f*.78f;
+            var size=ladder.Extents;
+            if(ladder.Stock==StockKind.Scaffold){
+                point=Quaternion.Inverse(ScaffoldLadderFacing)*(point-ScaffoldLadderCentre);
+                size=ScaffoldLadderSize;
+            }
+            return Mathf.Abs(point.x)<size.x*.60f && Mathf.Abs(point.z)<size.z*.5f+.23f &&
+                Mathf.Abs(point.y)<size.y*.5f+.18f && Vector3.ProjectOnPlane(hand.position-eyes.position,Vector3.up).sqrMagnitude<.80f*.80f;
         }
         bool TryBeginLadderGrab(Transform hand)
         {
             if(ladderGrabHand==hand)return true;
             foreach(var item in pieces){
-                if(!item || item.Stock!=StockKind.Ladder || !LadderStillClimbable(item,hand))continue;
+                if(!item || item.IsTool || (item.Stock!=StockKind.Ladder && item.Stock!=StockKind.Scaffold) ||
+                   !LadderStillClimbable(item,hand))continue;
                 var local=item.transform.InverseTransformPoint(hand.position);
                 if(!OnExtendableLadderRung(item,local))continue;
                 ladderGrab=item;ladderGrabHand=hand;ladderHandY=walker.transform.InverseTransformPoint(hand.position).y;Feedback(.12f);
@@ -144,12 +150,20 @@ namespace Freezer.Foundation
             if(gripRight&&!rightGrip&&!held&&rightTracked)TryBeginLadderGrab(rightAnchor);
             if(gripLeft&&!leftGrip&&!leftHeld&&leftTracked)TryBeginLadderGrab(leftAnchor);
             if(!ladderGrab)return false;
+            verticalVelocity=0;walkingVelocity=Vector3.zero;
             var relative=walker.transform.InverseTransformPoint(ladderGrabHand.position).y;
             float climb=Mathf.Clamp(ladderHandY-relative,-1.8f*Time.deltaTime,1.8f*Time.deltaTime);
             ladderHandY=relative;
             if(Mathf.Abs(climb)>.0005f){
-                var top=ladderGrab.transform.TransformPoint(Vector3.up*ladderGrab.Extents.y*.5f).y;
-                if(climb<0 || walker.transform.position.y<top+.10f)walker.Move(Vector3.up*climb);
+                var isScaffold=ladderGrab.Stock==StockKind.Scaffold;
+                var top=ladderGrab.transform.TransformPoint(Vector3.up*(isScaffold?ScaffoldDeckY+.0425f:ladderGrab.Extents.y*.5f)).y;
+                if(climb<0 || walker.transform.position.y<top+.12f)walker.Move(Vector3.up*climb);
+                if(isScaffold && climb>0 && walker.transform.position.y>top+.025f){
+                    // Let the player step onto the deck from the outside access lane.
+                    var side=ladderGrab.transform.right;
+                    var current=ladderGrab.transform.InverseTransformPoint(walker.transform.position);
+                    if(current.x>ScaffoldSize.x*.35f)walker.Move(-side*Mathf.Min(.16f,climb*1.15f));
+                }
                 if(climb>0)RecordWorkshopPractice("ladder");
             }
             return true;

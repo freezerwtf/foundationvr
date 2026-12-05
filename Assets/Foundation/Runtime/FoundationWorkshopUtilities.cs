@@ -15,7 +15,6 @@ namespace Freezer.Foundation
         string workshopUtilityFeedback="";
         void ExportWorkshopMeasurements()
         {
-            if(!HasFoundationPremium)return;
             var records=GetWorkshopMeasureHistory().lengths;
             if(records.Count==0)return;
             try{
@@ -37,7 +36,7 @@ namespace Freezer.Foundation
         WorkshopMeasurementHistory workshopMeasureHistory;
         void RecordWorkshopMeasurement(float metres)
         {
-            if(!HasFoundationPremium || metres<=0 || metres>5.01f || float.IsNaN(metres))return;
+            if(metres<=0 || metres>5.01f || float.IsNaN(metres))return;
             var record=GetWorkshopMeasureHistory();
             record.lengths.Insert(0,metres);
             if(record.lengths.Count>30)record.lengths.RemoveRange(30,record.lengths.Count-30);
@@ -59,7 +58,7 @@ namespace Freezer.Foundation
         void OpenPinnedLesson(int page){manualPage=page;menuTab=WorkshopTutorialPage;DrawMenuPage();}
         void TogglePinnedTutorial(int page)
         {
-            if(!HasFoundationPremium || page<0 || page>=WorkshopManual.Length)return;
+            if(page<0 || page>=WorkshopManual.Length)return;
             PlayerPrefs.SetInt(WorkshopTutorialPinsKey,TutorialPinMask^(1<<page));PlayerPrefs.Save();DrawMenuPage();
         }
         void OpenWorkshopUtilities(){workshopUtilityMode=0;menuTab=WorkshopUtilityPage;DrawMenuPage();}
@@ -72,7 +71,6 @@ namespace Freezer.Foundation
             UiButton(menuPage,"BACK",657,21,115,40,()=>{if(workshopUtilityMode!=0)SetWorkshopUtilityMode(0);else{menuTab=0;DrawMenuPage();}},display:"Back");
             Fill(menuPage,"Utility rule",27,73,746,1,UiLine);
             if(workshopUtilityMode==1){
-                if(!HasFoundationPremium){SetWorkshopUtilityMode(0);return;}
                 Label(menuPage,"Belt fit","Choose the side that fits you. Swapping slots does not drop any tools.",28,86,741,51,20,UiMute);
                 UiButton(menuPage,"BELT FIT",29,145,740,45,CycleExpandedBeltPosition,display:"Belt position: "+ExpandedBeltPositionLabel);
                 for(int i=0;i<4;i++)Label(menuPage,"Belt slot "+i,(i+1)+". "+ExpandedBeltSlotLabel(i),30+i%2*375,211+i/2*47,365,38,20,UiCream);
@@ -81,7 +79,6 @@ namespace Freezer.Foundation
                 return;
             }
             if(workshopUtilityMode==2){
-                if(!HasFoundationPremium){SetWorkshopUtilityMode(0);return;}
                 var records=GetWorkshopMeasureHistory().lengths;
                 if(records.Count==0)Label(menuPage,"No measurements","Measure an object with the tape to see it here.",29,144,739,71,23,UiMute);
                 for(int i=0;i<5 && i+workshopMeasurePage*5<records.Count;i++){
@@ -114,13 +111,11 @@ namespace Freezer.Foundation
                 return;
             }
             if(!CrewGuest)UiButton(menuPage,"REMOVE ITEM",28,90,744,56,StartDeletePlacement,display:"Remove a placed item");
-            if(HasFoundationPremium){
-                Label(menuPage,"Plus header","FOUNDATION PLUS",29,172,710,30,16,UiGold,FontStyle.Bold);
-                UiButton(menuPage,"TOOLBELT",29,215,359,50,()=>SetWorkshopUtilityMode(1),display:"Toolbelt setup");
-                UiButton(menuPage,"BLUEPRINTS",413,215,359,50,OpenBlueprintLibrary,display:"Blueprints");
-                UiButton(menuPage,"MEASUREMENT HISTORY",29,277,359,50,()=>SetWorkshopUtilityMode(2),display:"Measurement history");
-                UiButton(menuPage,"PINNED LESSONS",413,277,359,50,()=>SetWorkshopUtilityMode(3),display:"Pinned tutorials");
-            }else Label(menuPage,"Utilities note","Remove loose items you placed. Aim again and confirm to remove.",29,166,738,55,20,UiMute);
+            Label(menuPage,"Utilities header","WORKSHOP FEATURES",29,172,710,30,16,UiGold,FontStyle.Bold);
+            UiButton(menuPage,"TOOLBELT",29,215,359,50,()=>SetWorkshopUtilityMode(1),display:"Toolbelt setup");
+            UiButton(menuPage,"BLUEPRINTS",413,215,359,50,OpenBlueprintLibrary,display:"Blueprints");
+            UiButton(menuPage,"MEASUREMENT HISTORY",29,277,359,50,()=>SetWorkshopUtilityMode(2),display:"Measurement history");
+            UiButton(menuPage,"PINNED LESSONS",413,277,359,50,()=>SetWorkshopUtilityMode(3),display:"Pinned tutorials");
         }
     }
 }

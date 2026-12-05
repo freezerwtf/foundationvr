@@ -59,25 +59,26 @@ namespace Freezer.Foundation
         {
             // Unity materializes empty fields for non-nullable nested classes. Serialize only the
             // guest schema so absent world/animation snapshots cannot exceed the server's 2 KiB cap.
-            public string kind,code,tool;
+            public string kind,code,tool,token;
             public int version,epoch,revision,badge,quantity,stock,variant;
             public bool left,right,avatarSeated;
             public Vector3 head,lh,rh,point;
             public Quaternion rotation;
             public float heading,avatarEyeHeight,avatarCalibratedHeight;
+            public double poseTime;
             public RelayGuestPacket(Packet p)
             {
-                kind=p.kind;code=p.code;tool=p.tool;version=p.version;epoch=p.epoch;revision=p.revision;
+                kind=p.kind;code=p.code;tool=p.tool;token=p.token;version=p.version;epoch=p.epoch;revision=p.revision;
                 badge=p.badge;quantity=p.quantity;stock=p.stock;variant=p.variant;
                 left=p.left;right=p.right;avatarSeated=p.avatarSeated;
                 head=p.head;lh=p.lh;rh=p.rh;point=p.point;rotation=p.rotation;
-                heading=p.heading;avatarEyeHeight=p.avatarEyeHeight;avatarCalibratedHeight=p.avatarCalibratedHeight;
+                heading=p.heading;avatarEyeHeight=p.avatarEyeHeight;avatarCalibratedHeight=p.avatarCalibratedHeight;poseTime=p.poseTime;
             }
         }
         bool SendRelayGame(Packet p)
         {
             if(relay==null || (!relayHost && (!relayHostOnline || relayAwaitingSite)))return false;
-            var frame=new RelayGameFrame{payload=relayHost?JsonUtility.ToJson(p):JsonUtility.ToJson(new RelayGuestPacket(p))};
+            var frame=new RelayGameFrame{payload=relayHost && p.kind!="pose"?JsonUtility.ToJson(p):JsonUtility.ToJson(new RelayGuestPacket(p))};
             string encoded=JsonUtility.ToJson(frame);
             if(!relayHost && System.Text.Encoding.UTF8.GetByteCount(encoded)>2048)return false;
             return relay.Send(encoded);
@@ -170,11 +171,7 @@ namespace Freezer.Foundation
                 }
                 if(relay.Failure!=null)throw relay.Failure;
                 if(authenticated && WireIdle){FlushMixerMotion();if(WireIdle)TransmitCrew();}
-                if(remoteBody){
-                    bool visible=(peerHead-eyes.position).sqrMagnitude>(remoteBody.activeSelf?.42f*.42f:.50f*.50f);
-                    if(remoteBody.activeSelf!=visible)remoteBody.SetActive(visible);
-                    if(visible)remoteLabel.rotation=Quaternion.LookRotation(remoteLabel.position-eyes.position);
-                }
+                TickPeerAvatarVisual();
             }catch(Exception e){
                 bool restore=!relayHost, upgrade=RelayWire.IsVersionMismatch(e);
                 bool connected=relayReady && relayDeadline<=0;

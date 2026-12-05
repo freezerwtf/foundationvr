@@ -225,6 +225,8 @@ namespace Freezer.Foundation.Editor
             // Runtime-created primitive colliders have no scene references for engine stripping.
             PlayerSettings.stripEngineCode=false;
             PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel32;
+            PlayerSettings.Android.targetSdkVersion=AndroidSdkVersions.AndroidApiLevel34;
+            PlayerSettings.Android.preferredInstallLocation=AndroidPreferredInstallLocation.Auto;
             EditorUserBuildSettings.buildAppBundle=false;
                 QuestCandidateRequest.RejectLinkedDirectories(project,candidate.OutputPath);
                 if(File.Exists(candidate.OutputPath)||Directory.Exists(candidate.OutputPath))throw new IOException("Candidate appeared during preparation; refusing to overwrite.");

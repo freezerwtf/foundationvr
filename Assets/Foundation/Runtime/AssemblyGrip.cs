@@ -13,7 +13,7 @@ namespace Freezer.Foundation
   }
   void BeginAssemblyCarry(SiteObject root)
   {
-   if(!TryCollectAssembly(root,out var nodes)||nodes.Count<2)return;
+   if(!TryCollectAssembly(root,out var nodes,CrewGuest,CrewGuest?RemoteCarryMemberLimit:400)||nodes.Count<2)return;
    var parts=new List<(SiteObject,Vector3,Quaternion,bool,RigidbodyInterpolation)>();
    foreach(var node in nodes){
     if(node==root)continue;
@@ -30,6 +30,17 @@ namespace Freezer.Foundation
   void EndAssemblyCarry(SiteObject root)
   {
    if(!root||!assemblies.TryGetValue(root,out var parts))return;
+   if (CrewGuest)
+   {
+    // Guest members are render/interaction replicas. Only the host restores
+    // dynamic bodies and resolves the real assembly against the ground.
+    assemblies.Remove(root);
+    foreach(var p in parts)if(p.item && p.item.Body){
+     p.item.Body.detectCollisions=p.collisions;p.item.Body.interpolation=p.interpolation;
+    }
+    root.Body.interpolation=RigidbodyInterpolation.Interpolate;
+    return;
+   }
    // Resolve the release as one rigid body before bringing constraints and collisions
    // back into the solver. Moving only one member stretches fixed joints on the next tick.
    UpdateAssemblyCarry(root);
@@ -51,7 +62,7 @@ namespace Freezer.Foundation
   }
 
   static bool UsesContactCarry(SiteObject item)=>item &&
-      (item.IsTool?item.Tool==ToolKind.Shovel:IsTimberStock(item.Stock)||IsSteelStock(item.Stock)||item.Stock==StockKind.MetalPipe);
+      (item.IsTool?item.Tool==ToolKind.Shovel:IsTimberStock(item.Stock)||IsSteelStock(item.Stock)||item.Stock==StockKind.MetalPipe || item.Stock==StockKind.Drywall);
 
   bool TryUpdateContactCarry(SiteObject item,Transform aim)
   {
@@ -65,16 +76,17 @@ namespace Freezer.Foundation
     grip.RelativeRotation=Quaternion.Inverse(aim.rotation)*item.transform.rotation;
    }
    var desiredRotation=aim.rotation*grip.RelativeRotation;
+   var offset=desiredRotation*Vector3.Scale(grip.LocalContact,item.transform.lossyScale);
    if(timber){
     // The board is latched at the contact point, not re-centred to a generic palm pose.
     // Preserving the initial hand-space gap also avoids a visible first-frame jump.
-    var timberPosition=aim.TransformPoint(grip.HandLocalContact)-desiredRotation*grip.LocalContact;
-    AssistWoodToBracketGrip(item,ref timberPosition,ref desiredRotation);
+    var timberPosition=aim.TransformPoint(grip.HandLocalContact)-offset;
+    if(!CrewGuest)AssistWoodToBracketGrip(item,ref timberPosition,ref desiredRotation);
     item.transform.SetPositionAndRotation(timberPosition,desiredRotation);
     UpdateAssemblyCarry(item);
     return true;
    }
-   var desiredPosition=aim.TransformPoint(grip.HandLocalContact)-desiredRotation*grip.LocalContact;
+   var desiredPosition=aim.TransformPoint(grip.HandLocalContact)-offset;
    float dt=Mathf.Min(.04f,Time.unscaledDeltaTime);
    // Small mass-dependent inertia with no accumulated spring energy or throw on release.
    float rate=item.IsTool?37f:Mathf.Lerp(29f,20f,Mathf.Clamp01(item.Body.mass/20f));

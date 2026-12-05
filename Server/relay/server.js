@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const { createProfiles } = require('./profiles');
+const { createMetaUserVerifier, isMetaId } = require('./meta-user-verifier');
 const { createBugReportHandler } = require('./bug-reports');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -89,9 +90,15 @@ function endRoom(room) {
     member.socket?.close(1000, 'Room closed');
   }
 }
-  const profiles=createProfiles({file:profileFile,ownerProof:options.ownerProof||process.env.FOUNDATION_OWNER_PROFILE_SHA256,
-    clock:()=>now(), verifiedPlusForAccount:options.verifiedPlusForAccount,
-    staffAccountIds:options.staffAccountIds ?? process.env.FOUNDATION_STAFF_ACCOUNT_IDS});
+  const metaAppId=options.metaAppId ?? process.env.FOUNDATION_META_APP_ID;
+  const metaVerifier=options.metaUserVerifier ?? createMetaUserVerifier({
+    appId:metaAppId,appSecret:process.env.FOUNDATION_META_APP_SECRET
+  });
+  const profiles=createProfiles({file:profileFile,ownerProof:options.ownerProof,
+    clock:()=>now(),
+    staffAccountIds:options.staffAccountIds,metaAppId,
+    metaOwnerUserId:options.metaOwnerUserId ?? process.env.FOUNDATION_META_OWNER_USER_ID,
+    metaStaffUserIds:options.metaStaffUserIds ?? process.env.FOUNDATION_META_STAFF_USER_IDS});
   // In production Cloudflare rewrites this header. Never trust it on a directly reachable origin.
   const useCloudflareAddress = process.env.FOUNDATION_TRUST_CLOUDFLARE_IP==='1';
   const attempts=new Map();
@@ -102,12 +109,12 @@ function endRoom(room) {
     return ++entry.total<=max && attempts.size<=10000;
   }
   const bugReportHandler = createBugReportHandler();
-  const plusWorkshopStock=stock=>Number.isInteger(stock) && stock>=32 && stock<=34;
+  // Legacy v2 resource-availability field; not a purchase, badge or editor permission.
   function activeWorkshopAccessMs(room) {
     if (room?.protocol!==PROFILE_VERSION) return 0;
     const host=room.members.get(room.owner);
     if (host?.socket?.readyState!==WebSocket.OPEN) return 0;
-    return profiles.workshopAccessMs(host.profile);
+    return 12_000;
   }
   const server = http.createServer((req, res) => {
     if (bugReportHandler(req,res)) return;
@@ -136,8 +143,10 @@ function endRoom(room) {
     socket.testDelay=Math.max(0,Math.min(250,Number(process.env.FOUNDATION_RELAY_DELAY_MS)||0));
     let room = null, member = null, count = 0, windowStart = now();
     const timer = setTimeout(() => { if (!member) socket.close(1008, 'Handshake timeout'); }, 8000);
-    socket.on('message', (raw, binary) => {
+    let profileRequestPending=false;
+    socket.on('message', async (raw, binary) => {
       try {
+        if (profileRequestPending) return socket.close(1008,'Profile request in progress');
         if (binary) return socket.close(1003, 'Text only');
         if ((!member || member.role !== 'admin') && raw.length > 2048) return socket.close(1009, 'Message too large');
         if (now() - windowStart >= 1000) { windowStart = now(); count = 0; }
@@ -150,9 +159,29 @@ function endRoom(room) {
           if (protocol===PROFILE_VERSION && msg.type==='profile') {
             if (!limit(realIp,'profile',30) || !limit('global','profile',120)) {error(socket,'Too many profile requests. Try again in a minute.');return socket.close(1008);}
             try {
-              if (msg.operation && !['rename','lookup'].includes(msg.operation)) throw new Error('Unsupported player profile operation.');
-              const player = msg.operation==='rename' ? profiles.rename({...msg,username:msg.playerName}) :
-                msg.operation==='lookup' || !msg.playerName ? profiles.authenticate(msg.key) : profiles.claim({...msg,username:msg.playerName});
+              if (msg.operation && !['rename','lookup','meta_link'].includes(msg.operation)) throw new Error('Unsupported player profile operation.');
+              let player;
+              if (msg.operation==='meta_link') {
+                if (!limit(realIp,'meta_link',10) || !limit('global','meta_link',60))
+                  throw new Error('Too many Meta verification requests. Try again in a minute.');
+                if (!isMetaId(metaAppId)) throw new Error('Meta linking is not configured.');
+                if (!isMetaId(msg.metaUserId) || typeof msg.metaNonce!=='string' || !/^[\x21-\x7e]{1,1800}$/.test(msg.metaNonce))
+                  throw new Error('Invalid Meta user proof.');
+                if (typeof msg.key!=='string' || !/^[A-F0-9]{32,64}$/.test(msg.key)) throw new Error('Invalid player credential.');
+                profileRequestPending=true;
+                let verification;
+                try {verification=await metaVerifier({userId:msg.metaUserId,nonce:msg.metaNonce});}
+                catch {throw new Error('Meta verification is temporarily unavailable.');}
+                if (socket.readyState!==WebSocket.OPEN) return;
+                if (verification?.status==='not_configured') throw new Error('Meta linking is not configured.');
+                if (verification?.status==='rejected' || verification?.status==='invalid_input')
+                  throw new Error('Meta could not verify that account. Get a fresh proof and try again.');
+                if (verification?.status!=='verified') throw new Error('Meta verification is temporarily unavailable.');
+                player=profiles.linkVerifiedMeta({...msg,username:msg.playerName},msg.metaUserId);
+              } else {
+                player = msg.operation==='rename' ? profiles.rename({...msg,username:msg.playerName}) :
+                  msg.operation==='lookup' || !msg.playerName ? profiles.authenticate(msg.key) : profiles.claim({...msg,username:msg.playerName});
+              }
               if (!player) throw new Error('Profile not found. Choose a username to play online.');
               send(socket,{type:'profile',...profiles.privateProfile(player)});
             } catch (e) {
@@ -251,8 +280,7 @@ function endRoom(room) {
           const owner = room.members.get(room.owner)?.socket;
           if (!owner || owner.readyState !== WebSocket.OPEN) return error(socket, 'Host disconnected');
           const workshopAccessMs=activeWorkshopAccessMs(room);
-          if (payload.kind==='edit' && payload.tool==='materialPlace' && plusWorkshopStock(payload.stock) && workshopAccessMs===0)
-            return error(socket,'This workshop no longer shares Plus materials.');
+
           send(owner, { type: 'game', peer: member.id, generation: member.generation, payload: msg.payload, workshopAccessMs, ...profiles.publicProfile(member.profile) });
         }
       } catch { socket.close(1008, 'Malformed message'); }

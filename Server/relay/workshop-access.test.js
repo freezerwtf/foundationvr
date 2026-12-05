@@ -8,11 +8,9 @@ const {digest}=require('./profiles');
 const secret=()=>crypto.randomBytes(16).toString('hex').toUpperCase();
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
-test('only an Editor in the active verified Plus workshop can place Plus stock',async()=>{
+test('any Editor can place former premium stock with an ordinary host; Viewers remain read-only',async()=>{
   const hostKey=secret(), guestKey=secret(), ownerKey=secret();
-  let offset=0, paidUntil=0, paidId='';
-  const server=createServer({ownerProof:digest(ownerKey),clock:()=>Date.now()+offset,
-    verifiedPlusForAccount:id=>id===paidId?paidUntil:0});
+  const server=createServer({ownerProof:digest(ownerKey)});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const url='ws://127.0.0.1:'+server.address().port, sockets=[];
   async function open(first){
@@ -35,7 +33,7 @@ test('only an Editor in the active verified Plus workshop can place Plus stock',
   const editor=(host,peer)=>host.send({type:'role',peer,role:'editor'});
   try {
     const hostProfile=await open({type:'profile',playerName:'riveting-9',key:hostKey});
-    paidId=(await hostProfile.next('profile')).accountId;
+    assert.equal((await hostProfile.next('profile')).verifiedPlus,false);
     const guestProfile=await open({type:'profile',playerName:'woodworker-2',key:guestKey});
     const own=await guestProfile.next('profile');
     assert.equal(own.verifiedPlus,false);
@@ -43,19 +41,19 @@ test('only an Editor in the active verified Plus workshop can place Plus stock',
     const code=(await host.next('created')).code;
     const guest=await open({type:'join',code,key:guestKey});
     const joined=await guest.next('joined'), peer=(await host.next('peer_joined')).peer;
-    assert.equal(joined.workshopAccessMs,0);
+    assert.equal(joined.workshopAccessMs,12000);
+    guest.send(material(32));assert.match((await guest.next('error')).message,/Viewer access/);
+    guest.send(material(37));assert.match((await guest.next('error')).message,/Viewer access/);
     editor(host,peer);await guest.next('role');await host.next('role_changed');
-    guest.send(material(32));assert.match((await guest.next('error')).message,/no longer shares/);
-    paidUntil=Date.now()+30_000;
     guest.send(material(32));const allowed=await host.next('game');
     assert.ok(allowed.workshopAccessMs>0 && allowed.workshopAccessMs<=12000);
     assert.equal(allowed.verifiedPlus,undefined); // not the guest's account entitlement
     assert.equal(allowed.accountId,undefined);
+    guest.send(material(37));assert.ok((await host.next('game')).workshopAccessMs>0);
     host.send({type:'game',payload:JSON.stringify({kind:'pose'})});
     assert.ok((await guest.next('game')).workshopAccessMs>0);
-    offset=31_000;
-    guest.send(material(34));assert.match((await guest.next('error')).message,/no longer shares/);
-    guest.send(material(0));assert.equal((await host.next('game')).workshopAccessMs,0);
+    guest.send(material(34));assert.equal((await host.next('game')).workshopAccessMs,12000);
+    guest.send(material(0));assert.equal((await host.next('game')).workshopAccessMs,12000);
     host.ws.close();await guest.next('host_disconnected');
     guest.send(material(33));assert.match((await guest.next('error')).message,/Host disconnected/);
 

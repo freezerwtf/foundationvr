@@ -41,7 +41,7 @@ namespace Freezer.Foundation
         const int SharedQuickGuideTab=4;
         static readonly int[] SharedQuickGuides={1,3,4,5,8,9};
         int quickGuestGuideIndex;
-        bool UsingSharedQuickData=>CrewGuest && HasRemoteWorkshopMaterialAccess && !HasFoundationPremium;
+        bool UsingSharedQuickData=>CrewGuest && HasRemoteWorkshopMaterialAccess;
         bool quickDrawerOpen,quickRecentTools,quickTyping,quickLowercase=true;
         int quickTab,quickPage;
         string quickPresetName="",quickSelectedPreset="";
@@ -113,7 +113,7 @@ namespace Freezer.Foundation
         }
         void WriteFoundationQuickData()
         {
-            if(UsingSharedQuickData || !HasFoundationPremium || quickSettings==null)return;
+            if(CrewGuest || quickSettings==null)return;
             var json=JsonUtility.ToJson(quickSettings);
             if(json.Length>QuickSaveLimit)return;
             PlayerPrefs.SetString(PlusQuickPrefs,json);PlayerPrefs.Save();
@@ -133,7 +133,7 @@ namespace Freezer.Foundation
         }
         void RecordFoundationPlusPlacement(bool toolMode,ToolKind tool,int kind,int variant)
         {
-            if(!HasFoundationPremium || atTitle || CrewGuest)return;
+            if(!FoundationQuickAvailable())return;
             var item=toolMode?QuickTool(tool):QuickMaterial(kind,variant);
             if(TouchQuickHistory(FoundationQuickData().Recent,item)){
                 WriteFoundationQuickData();
@@ -144,8 +144,7 @@ namespace Freezer.Foundation
         {
             quickDrawerOpen=quickTyping=false;quickSelectedPreset="";quickPage=0;
         }
-        bool FoundationQuickAvailable()=>!atTitle && (CrewGuest?GuestPaletteReady &&
-            (HasFoundationPremium || HasRemoteWorkshopMaterialAccess):HasFoundationPremium);
+        bool FoundationQuickAvailable()=>!atTitle && (!CrewGuest || GuestPaletteReady);
         bool ClearSharedQuickConveniences()
         {
             bool redraw=false;

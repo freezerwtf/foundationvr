@@ -86,8 +86,38 @@ namespace Freezer.Foundation
                     "Body wrist did not follow the tracked hand: "+skin.name);
             }
             CaptureView("Hands-grip");
+            CheckRemoteAvatarFit();
             handCaptureInput=null;
             Debug.Log("[Foundation] Windows Play > Free build: checked both hand skins, visible wrists and fingertips, hammer ray pickup and tracked grip pose. Controller samples simulated.");
+        }
+
+        void CheckRemoteAvatarFit()
+        {
+            var root=new GameObject("Remote avatar fit check");
+            root.transform.rotation=Quaternion.Euler(0,71f,0);
+            RiggedWorkshopBody body=null;
+            try{
+                body=RiggedWorkshopBody.TryCreate(root.transform,false);
+                Require(body!=null,"Remote worker rig failed to import");
+                body.Pose(1.35f,1.35f,false,default,default,false,false);
+                var bindHead=body.TestHeadRotation;
+                float shortLeg=body.TestLegLength;
+                body.Pose(1.35f,1.35f,false,default,default,false,false,root.transform.rotation);
+                Require(Quaternion.Angle(body.TestHeadRotation,bindHead)<.1f,"Level HMD overwrote the authored head rotation");
+                var pitch=Quaternion.Euler(30f,0,0);
+                body.Pose(1.35f,1.35f,false,default,default,false,false,root.transform.rotation*pitch);
+                Require(Mathf.Abs(Quaternion.Angle(body.TestHeadRotation,bindHead)-30f)<.2f,"Remote head did not track moderate pitch");
+                body.Pose(1.95f,1.95f,false,default,default,false,false);
+                Require(body.TestLegLength>shortLeg*1.40f,"Legs did not scale from short to tall calibration");
+                var standingAnkle=body.TestAnkle;
+                body.Pose(1.75f,1.95f,false,default,default,false,false);
+                Require(Vector3.Distance(body.TestAnkle,standingAnkle)<.04f,"Physical crouch unplanted a boot");
+                body.Pose(1.95f,1.95f,false,default,default,false,false);
+                Require(Vector3.Distance(body.TestAnkle,standingAnkle)<.002f,"Standing did not restore the neutral boot position");
+            }finally{
+                body?.ReleaseVisualResources();
+                Destroy(root);
+            }
         }
     }
 }

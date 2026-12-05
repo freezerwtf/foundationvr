@@ -43,7 +43,7 @@ namespace Freezer.Foundation
 
             if(!CanUseBlueprints)
             {
-                Label(menuPage,"Locked","Blueprints require Foundation Plus and your own world.",
+                Label(menuPage,"Locked","Open your own world to use blueprints.",
                     25,94,741,57,25,UiCream,FontStyle.Bold);
                 Label(menuPage,"Retain private library","Any blueprints you already saved are kept on this headset. Normal building is still available.",
                     25,150,741,66,18,UiMute);

@@ -22,8 +22,8 @@ namespace Freezer.Foundation
         bool HasWorkshopHinge(SiteObject item)=>workshopHinges.Any(x=>x.Hardware==item.Id || x.Base==item.Id || x.Door==item.Id);
         bool TryUseWorkshopHinge(SiteObject target,RaycastHit hit)
         {
-            SiteObject hardware=held && held.Stock==StockKind.Hinge && !held.IsTool?held:
-                leftHeld && leftHeld.Stock==StockKind.Hinge && !leftHeld.IsTool?leftHeld:null;
+            SiteObject hardware=held && held.Stock==StockKind.Hinge && held.MetalCut==null && !held.IsTool?held:
+                leftHeld && leftHeld.Stock==StockKind.Hinge && leftHeld.MetalCut==null && !leftHeld.IsTool?leftHeld:null;
             if(!hardware || CrewGuest){hingeHeld=null;hingeBase=null;return false;}
             if(hingeHeld!=hardware){hingeHeld=hardware;hingeBase=null;}
             if(!target || target==held || target==leftHeld || target.IsTool || !HingeBoard(target.Stock) ||
@@ -103,7 +103,7 @@ namespace Freezer.Foundation
             var usedHardware=new HashSet<string>();var usedDoor=new HashSet<string>();
             foreach(var h in world.Hinges){
                 if(h==null || string.IsNullOrEmpty(h.Hardware) || string.IsNullOrEmpty(h.Base) || string.IsNullOrEmpty(h.Door) || h.Base==h.Door ||
-                   !parts.TryGetValue(h.Hardware,out var mount)||mount.Stock!=StockKind.Hinge||
+                   !parts.TryGetValue(h.Hardware,out var mount)||mount.Stock!=StockKind.Hinge||mount.MetalCut!=null||
                    !parts.TryGetValue(h.Base,out var a)||!HingeBoard(a.Stock)||!parts.TryGetValue(h.Door,out var b)||!HingeBoard(b.Stock)||
                    !ValidHingeLocal(h.BaseAnchor,a.Size,.05f)||!ValidHingeLocal(h.DoorAnchor,b.Size,.16f)||
                    !ValidHingeLocal(h.DoorAxis,new(2f,2f,2f),.001f)||Mathf.Abs(h.DoorAxis.sqrMagnitude-1f)>.01f||

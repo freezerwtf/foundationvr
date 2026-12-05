@@ -1,6 +1,7 @@
 using System;
 
 using System.IO;
+using System.Collections.Generic;
 
 using UnityEngine;
 
@@ -19,6 +20,10 @@ namespace Freezer.Foundation
         Renderer remoteJacket;
         MaterialPropertyBlock remoteJacketTint;
 
+        readonly List<(double time,Packet pose)> peerVisualFrames=new(12);
+        const double PeerVisualDelay=.115;
+        double peerVisualClockOffset,peerLastPoseStamp,peerLastPoseArrival;
+
         void ApplyPeerPose(Packet p)
 
         {
@@ -27,8 +32,76 @@ namespace Freezer.Foundation
 
                 (p.left && !FinitePoint(p.lh))||(p.right && !FinitePoint(p.rh)))throw new InvalidDataException();
 
-            peerHead=p.head;hasPose=true;peerRackPoseTime=CrewTime;peerRackLeftTracked=p.left;peerRackRightTracked=p.right;peerRackLeft=p.lh;peerRackRight=p.rh;
+            if(p.badge<0 || p.badge>=Callsigns.Length)throw new InvalidDataException();
+            peerHead=p.head;peerRotation=p.rotation;hasPose=true;peerRackPoseTime=CrewTime;
+            peerRackLeftTracked=p.left;peerRackRightTracked=p.right;peerRackLeft=p.lh;peerRackRight=p.rh;
+            BufferPeerAvatarPose(p,Time.realtimeSinceStartupAsDouble);
+        }
 
+        void BufferPeerAvatarPose(Packet p,double arrived)
+        {
+            double stamp=p.poseTime;
+            bool timed=double.IsFinite(stamp) && stamp>0;
+            bool reset=peerVisualFrames.Count==0 || arrived-peerLastPoseArrival>.45 ||
+                (timed && peerLastPoseStamp>0 && (stamp<peerLastPoseStamp || stamp-peerLastPoseStamp>.45));
+            if(reset){
+                peerVisualFrames.Clear();
+                peerLastPoseStamp=0;
+                peerVisualClockOffset=timed?arrived-stamp:0;
+            }
+            if(timed && stamp==peerLastPoseStamp)return;
+            if(timed){
+                if(peerLastPoseStamp==0)peerVisualClockOffset=arrived-stamp;
+                // Take improvements to clock offset promptly; chase increased latency slowly.
+                peerVisualClockOffset=Math.Min(arrived-stamp,peerVisualClockOffset+.002);
+            }
+            double time=timed?Math.Min(arrived,stamp+peerVisualClockOffset):arrived;
+            int count=peerVisualFrames.Count;
+            if(count>0)time=Math.Max(time,peerVisualFrames[count-1].time+.001);
+            if(count==12)peerVisualFrames.RemoveAt(0);
+            peerVisualFrames.Add((time,p));
+            peerLastPoseStamp=timed?stamp:0;
+            peerLastPoseArrival=arrived;
+        }
+
+        readonly Packet peerRenderPose=new Packet();
+        string peerVisualName;
+        int peerVisualRole=-1,peerVisualBadge=-1;
+        bool peerVisualOwner,peerVisualStaff;
+
+        void TickPeerAvatarVisual()
+        {
+            int count=peerVisualFrames.Count;
+            if(count==0)return;
+            double target=Time.realtimeSinceStartupAsDouble-PeerVisualDelay;
+            while(peerVisualFrames.Count>2 && peerVisualFrames[1].time<=target)peerVisualFrames.RemoveAt(0);
+            var first=peerVisualFrames[0];
+            var second=peerVisualFrames.Count>1?peerVisualFrames[1]:first;
+            var a=first.pose;
+            var b=second.pose;
+            float t=second.time>first.time?Mathf.Clamp01((float)((target-first.time)/(second.time-first.time))):0;
+            var p=peerRenderPose;
+            p.head=Vector3.Lerp(a.head,b.head,t);
+            p.rotation=Quaternion.Slerp(a.rotation,b.rotation,t);
+            p.left=t<.5f?a.left:b.left;
+            p.right=t<.5f?a.right:b.right;
+            p.lh=a.left && b.left?Vector3.Lerp(a.lh,b.lh,t):p.left?(a.left?a.lh:b.lh):p.head;
+            p.rh=a.right && b.right?Vector3.Lerp(a.rh,b.rh,t):p.right?(a.right?a.rh:b.rh):p.head;
+            p.avatarEyeHeight=(a.avatarEyeHeight>0 && b.avatarEyeHeight>0)?
+                Mathf.Lerp(a.avatarEyeHeight,b.avatarEyeHeight,t):(t<.5f?a.avatarEyeHeight:b.avatarEyeHeight);
+            p.avatarCalibratedHeight=t<.5f?a.avatarCalibratedHeight:b.avatarCalibratedHeight;
+            p.avatarSeated=t<.5f?a.avatarSeated:b.avatarSeated;
+            p.badge=t<.5f?a.badge:b.badge;
+            RenderPeerPose(p);
+            float hiddenRadius=remoteBody.activeSelf?.42f:.50f;
+            bool visible=(p.head-eyes.position).sqrMagnitude>hiddenRadius*hiddenRadius;
+            if(remoteBody.activeSelf!=visible)remoteBody.SetActive(visible);
+            var labelForward=remoteLabel.position-eyes.position;
+            if(visible && labelForward.sqrMagnitude>1e-6f)remoteLabel.rotation=Quaternion.LookRotation(labelForward);
+        }
+
+        void RenderPeerPose(Packet p)
+        {
             if(!remoteBody)BuildPeerAvatar();
 
             var facing=Facing(p.rotation);
@@ -37,7 +110,7 @@ namespace Freezer.Foundation
 
             remoteHead.rotation=p.rotation;
 
-            PlaceHand(remoteLeft,p.left,p.lh);PlaceHand(remoteRight,p.right,p.rh);
+            PlaceHand(remoteLeft,p.left,p.lh,p.head);PlaceHand(remoteRight,p.right,p.rh,p.head);
             if(remoteWorkerRoot && remoteWorker!=null){
                 float fit=float.IsFinite(p.avatarCalibratedHeight) && p.avatarCalibratedHeight>=.45f &&
                     p.avatarCalibratedHeight<=2.5f?p.avatarCalibratedHeight:DefaultStandingHeight;
@@ -48,11 +121,15 @@ namespace Freezer.Foundation
                     remoteLeft.gameObject.activeSelf,remoteRight.gameObject.activeSelf,p.rotation);
             }
 
-            if(p.badge<0 || p.badge>=Callsigns.Length)throw new InvalidDataException();
+            int role=!Hosting?0:crewEditor?1:2;
+            if(peerVisualName!=remotePlayerName || peerVisualRole!=role || peerVisualBadge!=p.badge ||
+                peerVisualOwner!=remoteOwnerBadge || peerVisualStaff!=remoteStaffBadge){
+                peerVisualName=remotePlayerName;peerVisualRole=role;peerVisualBadge=p.badge;peerVisualOwner=remoteOwnerBadge;peerVisualStaff=remoteStaffBadge;
+                string name=string.IsNullOrEmpty(peerVisualName)?Callsigns[p.badge]:RemoteCrewLabel;
+                crewTag.text=name+"  /  "+(role==0?"Admin":role==1?"Editor":"Viewer");
+            }
 
-            string label=(string.IsNullOrEmpty(remotePlayerName)?Callsigns[p.badge]:RemoteCrewLabel)+"  /  "+(!Hosting?"Admin":crewEditor?"Editor":"Viewer");
 
-            if(crewTag.text!=label)crewTag.text=label;
 
         }
 
@@ -67,16 +144,17 @@ namespace Freezer.Foundation
 
         void DestroyPeerAvatar()
         {
+            peerVisualFrames.Clear();peerLastPoseStamp=0;peerLastPoseArrival=0;peerVisualRole=-1;
             remoteWorker?.ReleaseVisualResources();remoteWorker=null;remoteJacket=null;
             if(remoteBody){remoteBody.SetActive(false);Destroy(remoteBody);}
             remoteBody=null;
         }
 
-        void PlaceHand(Transform hand,bool tracked,Vector3 point)
+        void PlaceHand(Transform hand,bool tracked,Vector3 point,Vector3 visualHead)
 
         {
 
-            bool visible=tracked && (point-peerHead).sqrMagnitude<2.25f;
+            bool visible=tracked && (point-visualHead).sqrMagnitude<2.25f;
 
             if(hand.gameObject.activeSelf!=visible)hand.gameObject.SetActive(visible);
 

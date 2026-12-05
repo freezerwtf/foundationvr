@@ -4,9 +4,8 @@ namespace Freezer.Foundation
 {
     public sealed partial class FoundationWorld
     {
-        // This gives an Editor permission to place stock in this workshop, not a player entitlement.
+        // Material IDs and dimensions are kept stable for existing worlds and presets.
         const int FirstPlusWorkshopStock=32,LastPlusWorkshopStock=34,MaxWorkshopAccessMs=12000;
-        double remoteWorkshopAccessUntil;
         bool sharedQuickNeedsRedraw;
         static bool IsPlusWorkshopStock(int kind)=>kind>=FirstPlusWorkshopStock && kind<=LastPlusWorkshopStock;
         static int PlusWorkshopStockOptionCount(int kind)=>IsPlusWorkshopStock(kind)?2:0;
@@ -28,35 +27,27 @@ namespace Freezer.Foundation
             if(kind==33){stock=StockKind.Plywood;size=variant==0?new Vector3(1.22f,.032f,.61f):new Vector3(2.44f,.032f,1.22f);return true;}
             stock=StockKind.Steel;size=new Vector3(length,.06f,.10f);return true;
         }
-        bool HasRemoteWorkshopMaterialAccess=>CrewGuest && relay!=null && relayHostOnline &&
-            GuestPaletteReady && Time.realtimeSinceStartupAsDouble<remoteWorkshopAccessUntil;
-        bool HasThisWorkshopMaterialAccess=>CrewGuest?HasRemoteWorkshopMaterialAccess:HasFoundationPremium;
-        bool CanUseWorkshopStock(int kind)=>!IsPlusWorkshopStock(kind) || HasThisWorkshopMaterialAccess;
-        static bool CanCrewPlaceSharedStock(int kind,int variant,bool verifiedWorkshopAccess)=>
-            CrewMaterialAllowed(kind,variant) && (!IsPlusWorkshopStock(kind) || verifiedWorkshopAccess);
-        void ApplyRemoteWorkshopMaterialAccess(int durationMs)
+        // Guest access follows the Editor/session gate, never the host account or a purchase.
+        bool HasRemoteWorkshopMaterialAccess=>GuestPaletteReady;
+        bool HasThisWorkshopMaterialAccess=>!CrewGuest || GuestPaletteReady;
+        bool CanUseWorkshopStock(int kind)=>!CrewGuest || GuestPaletteReady;
+        static bool CanCrewPlaceSharedStock(int kind,int variant,bool legacyWorkshopAccess)=>
+            CrewMaterialAllowed(kind,variant);
+        void ApplyRemoteWorkshopMaterialAccess(int legacyDurationMs)
         {
-            bool hadAccess=HasRemoteWorkshopMaterialAccess;
-            remoteWorkshopAccessUntil=durationMs>0 && durationMs<=MaxWorkshopAccessMs
-                ? Time.realtimeSinceStartupAsDouble+durationMs/1000d : 0;
-            if(SpawnPaletteOpen && HasRemoteWorkshopMaterialAccess!=hadAccess){sharedQuickNeedsRedraw=true;TickRemoteWorkshopMaterialAccess();}
+            // Protocol v2 still sends the compatibility field. It no longer unlocks paid content.
+            if(!SpawnPaletteOpen)return;
+            TickRemoteWorkshopMaterialAccess();
         }
         void ClearRemoteWorkshopMaterialAccess()
         {
-            remoteWorkshopAccessUntil=0;sharedQuickNeedsRedraw|=ClearSharedQuickConveniences();
+            sharedQuickNeedsRedraw|=ClearSharedQuickConveniences();
         }
         void TickRemoteWorkshopMaterialAccess()
         {
-            // Revoke any already-open ghost and drawer locally even before the next redraw or button press.
             bool redrawShared=sharedQuickNeedsRedraw;sharedQuickNeedsRedraw=false;
             if(!HasRemoteWorkshopMaterialAccess)redrawShared|=ClearSharedQuickConveniences();
-            if(!SpawnPaletteOpen)return;
-            if(!HasThisWorkshopMaterialAccess &&
-               (spawnCategory==PlusWorkshopCategory || (IsPlusWorkshopStock(materialKind) && spawnSelected))){
-                if(spawnCategory==PlusWorkshopCategory)spawnCategory=0;
-                spawnSelected=false;ClearSpawnGhost();redrawShared=true;
-            }
-            if(redrawShared)DrawMenuPage();
+            if(SpawnPaletteOpen && redrawShared)DrawMenuPage();
         }
     }
 }

@@ -238,7 +238,7 @@ namespace Freezer.Foundation
             if(menuTab==UpdateHistoryPage){DrawUpdateHistory();return;}
             if(menuTab==WorkshopTutorialPage){DrawWorkshopTutorial();return;}
             if(menuTab==BugReportMenuPage){DrawBugReportPage();return;}
-            if(menuTab==FoundationShopPage){DrawFoundationShop();return;}
+            if(menuTab==FoundationWardrobePage){DrawFoundationWardrobe();return;}
             if(menuTab==WorkshopUtilityPage){DrawWorkshopUtilities();return;}
             if(menuTab==BlueprintLibraryPage){DrawBlueprintLibrary();return;}
 

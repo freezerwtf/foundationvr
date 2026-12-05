@@ -12,6 +12,26 @@ namespace Freezer.Foundation
         {
             EnterTestWorld();ResetWorkshop();yield return null;
             relayHost=true;authenticated=true;crewEditor=false;crewEpoch=11;hasPose=true;
+            var guestMetal=tools.Single(t=>t.Tool==ToolKind.AngleGrinder);
+            var fixtureAnchor=new Vector3(-8,2,-8);
+            SetPaletteToolPose(guestMetal,fixtureAnchor,Quaternion.identity);
+            Physics.SyncTransforms();
+            peerRackRight=guestMetal.GetComponentInChildren<Collider>().bounds.center;
+            peerHead=peerRackRight+Vector3.up*.62f;peerRackRightTracked=true;peerRackPoseTime=CrewTime;
+            var metalRequest=Guid.NewGuid().ToString("N");
+            Packet MetalGrab()=>new Packet{kind="edit",tool="rackGrab",version=4,token=guestMetal.Id,code=metalRequest,
+                point=peerRackRight,epoch=crewEpoch,revision=crewRevision};
+            Packet MetalPose(bool power)=>new Packet{kind="edit",tool="rackCarry",code=metalRequest,
+                point=fixtureAnchor,rh=peerRackRight,rotation=Quaternion.identity,right=power,epoch=crewEpoch};
+            ReceiveRackCommand(MetalGrab());Require(!peerRackItem,"Viewer acquired a metal tool");
+            crewEditor=true;
+            ReceiveRackCommand(MetalPose(true));Require(!ActivePeerMetalTool(ToolKind.AngleGrinder),"A trigger without a valid lease activated a tool");
+            ReceiveRackCommand(MetalGrab());Require(peerRackItem==guestMetal,"Editor could not grip the host's grinder");
+            ReceiveRackCommand(MetalPose(true));Require(ActivePeerMetalTool(ToolKind.AngleGrinder)==guestMetal,"Validated editor trigger did not activate");
+            ReceiveRackCommand(MetalPose(false));Require(!ActivePeerMetalTool(ToolKind.AngleGrinder),"Editor release failed to turn off grinder");
+            ReceiveRackCommand(MetalPose(true));peerMetalPoweredUntil=CrewTime-.001f;
+            Require(!ActivePeerMetalTool(ToolKind.AngleGrinder),"Expired editor trigger still powered grinder");
+            DropPeerRack();guestMetal.gameObject.SetActive(false);crewEditor=false;
             var saw=tools.Single(t=>t.Tool==ToolKind.HandSaw);
             Require(!saw.gameObject.activeSelf,"Unplaced saw unexpectedly active");
             SyncReplicaPaletteTools(new System.Collections.Generic.List<ToolPlacementData>{
@@ -148,7 +168,30 @@ namespace Freezer.Foundation
             wireWorld.Schema=3;ValidateWorkshop(wireWorld);replicaRevision=-1;ApplyReplica(wireWorld);
             Require(pieces.Count(p=>HasCutFootprint(p.CutFootprint) && p.GetComponentInChildren<MeshCollider>())==4,
                 "Diagonal geometry did not survive the multiplayer snapshot");
-            Debug.Log("[Foundation] Saw authority, repeated cuts, timber snap, oblique geometry and pipe weld smoke passed.");
+            var weldCutStock=Spawn(StockKind.Steel,new(.75f,.08f,.13f),new Vector3(-4,2,-7),Quaternion.Euler(8,27,41));
+            var retainedMate=Spawn(StockKind.Steel,new(.36f,.08f,.13f),weldCutStock.transform.TransformPoint(new(-.555f,0,0)),weldCutStock.transform.rotation);
+            var oldSteelId=weldCutStock.Id;
+            Link(weldCutStock,retainedMate);DrawWeldSeam(weldCutStock,retainedMate,weldCutStock.transform.TransformPoint(new(-.375f,0,0)));
+            Require(TryCutMetalVolume(weldCutStock,new Vector3(.78f,.41f,.47f).normalized,Vector3.zero),"A non-cardinal grinder plane did not cut welded stock.");
+            Require(joints.All(j=>j.A!=oldSteelId && j.B!=oldSteelId) &&
+                joints.Count(j=>j.HasWeld && (j.A==retainedMate.Id || j.B==retainedMate.Id))==1,
+                "A cut away from the weld failed to retain the correct joined offcut.");
+            var pipe=Spawn(StockKind.MetalPipe,MetalPipeSize(2),new Vector3(-3,2,-7),Quaternion.Euler(13,16,29));
+            Require(TryCutMetalVolume(pipe,Vector3.up,Vector3.zero),"A lengthwise grinder plane did not split the hollow pipe.");
+            var pipeHalf=pieces.First(p=>p && p.Stock==StockKind.MetalPipe && p.MetalCut!=null);
+            var cells=BuildMetalCutCells(StockKind.MetalPipe,pipeHalf.MetalCut);
+            Require(cells.Count>=6 && cells.SelectMany(c=>c.Faces).SelectMany(x=>x).All(p=>new Vector2(p.y,p.z).magnitude>pipeHalf.MetalCut.SourceSize.y*.22f),
+                "The cut pipe lost its hollow cross-section.");
+            Require(TryCutMetalVolume(pipeHalf,new Vector3(.87f,0,.49f).normalized,Vector3.zero),"A cut pipe could not be cut again.");
+            var bracket=Spawn(StockKind.AngleBracket,AngleBracketSize,new Vector3(-5,2,-7),Quaternion.identity);
+            Require(TryCutMetalVolume(bracket,Vector3.right,Vector3.zero),"The grinder could not cut the metal bracket.");
+            var newWorld=JsonUtility.FromJson<WorldData>(JsonUtility.ToJson(CaptureWorkshop()));
+            Require(newWorld.Schema==4 && newWorld.Pieces.Count(p=>p.MetalCut!=null)==7,"Workshop serialization did not preserve all volume cut metadata.");
+            ValidateWorkshop(newWorld);
+            replicaRevision=-1;ApplyReplica(newWorld);
+            Require(pieces.Count(p=>p.MetalCut!=null && p.GetComponentInChildren<MeshCollider>())==7,
+                "Metal volume cuts did not reconstruct on the replica.");
+            Debug.Log("[Foundation] Saw authority, repeated cuts, timber snap, oblique metal volumes, joined cut and pipe weld smoke passed.");
         }
     }
 }

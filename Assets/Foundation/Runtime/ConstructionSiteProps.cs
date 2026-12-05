@@ -5,7 +5,12 @@ namespace Freezer.Foundation
     public sealed partial class FoundationWorld
     {
         const int ConeMaterialId=35,BarrierMaterialId=36,ScaffoldMaterialId=37;
-        static readonly Vector3 ConeSize=new(.50f,.71f,.50f);
+        static readonly Vector3 ConeSize=new(.31f,.46f,.31f);
+        static readonly Vector3 LegacyConeSize=new(.50f,.71f,.50f);
+        const float ScaffoldDeckY=.70f,LadderSectionHeight=2.10f;
+        static readonly Vector3 ScaffoldLadderCentre=new(1.25f,-.29f,0);
+        static readonly Vector3 ScaffoldLadderSize=new(.44f,LadderSectionHeight,.13f);
+        static readonly Quaternion ScaffoldLadderFacing=Quaternion.Euler(0,90,0);
         static readonly Vector3 BarrierSize=new(1.98f,1.08f,.61f);
         static readonly Vector3 ScaffoldSize=new(2.34f,2.81f,.86f);
         Material trafficOrange,trafficReflector,siteScaffoldDeck;
@@ -19,7 +24,9 @@ namespace Freezer.Foundation
         static bool SitePropLoaded(StockKind stock)=>Resources.Load<GameObject>("WorkshopModels/"+SitePropModel(stock)+"/Mesh");
         bool BuildSiteProp(Transform root,StockKind stock,Vector3 size,bool collision)
         {
-            if(!PlaceImported(SitePropModel(stock),root,Vector3.zero,size,Quaternion.identity,out _,true))return false;
+            // The cone source has its broad base at max Y. Rotate before measuring and fitting.
+            var orientation=stock==StockKind.TrafficCone?Quaternion.Euler(0,0,180):Quaternion.identity;
+            if(!PlaceImported(SitePropModel(stock),root,Vector3.zero,size,orientation,out _,true))return false;
             trafficOrange??=Shaded("Traffic orange",new(.92f,.177f,.034f),.12f);
             trafficReflector??=Shaded("White retroreflective trim",new(.91f,.91f,.84f),.27f);
             siteScaffoldDeck??=Surface("concrete_floor_worn_001",new(.39f,.33f,.24f),.10f,0,Vector2.one);
@@ -31,11 +38,19 @@ namespace Freezer.Foundation
                 for(int i=0;i<slots.Length;i++)slots[i]=finish;
                 if(slots.Length==0)part.sharedMaterial=finish;else part.sharedMaterials=slots;
             }
+            if(stock==StockKind.Scaffold){
+                var ladder=new GameObject("End access ladder").transform;
+                ladder.SetParent(root,false);
+                ladder.SetLocalPositionAndRotation(ScaffoldLadderCentre,ScaffoldLadderFacing);
+                if(!BuildSectionedLadder(ladder,ScaffoldLadderSize,collision)){
+                    Destroy(ladder.gameObject);return false;
+                }
+            }
             if(!collision)return true;
             if(stock==StockKind.TrafficCone){
-                ExpandedCollider(root,new(0,-.32f,0),new(.49f,.07f,.49f));
-                ExpandedCollider(root,new(0,-.12f,0),new(.28f,.37f,.28f));
-                ExpandedCollider(root,new(0,.19f,0),new(.14f,.28f,.14f));
+                ExpandedCollider(root,new(0,-size.y*.45f,0),new(size.x*.98f,size.y*.10f,size.z*.98f));
+                ExpandedCollider(root,new(0,-size.y*.17f,0),new(size.x*.56f,size.y*.52f,size.z*.56f));
+                ExpandedCollider(root,new(0,size.y*.26f,0),new(size.x*.28f,size.y*.39f,size.z*.28f));
             }else if(stock==StockKind.StreetBarrier){
                 ExpandedCollider(root,new(0,.02f,0),new(size.x,.85f,.065f));
                 foreach(float side in new[]{-1f,1f})ExpandedCollider(root,new(side*.76f,-.49f,0),new(.12f,.10f,size.z));
@@ -51,7 +66,7 @@ namespace Freezer.Foundation
 
         bool BuildSectionedLadder(Transform root,Vector3 size,bool collision)
         {
-            const float baseHeight=2.10f;
+            const float baseHeight=LadderSectionHeight;
             float rise=Mathf.Max(0,size.y-baseHeight),width=size.x;
             var lowCentre=new Vector3(0,-rise*.5f,-.025f);
             if(!PlaceImported("ladder_sectioned_01",root,lowCentre,new(width,baseHeight,size.z*.82f),
@@ -75,9 +90,14 @@ namespace Freezer.Foundation
 
         static bool OnExtendableLadderRung(SiteObject ladder,Vector3 local)
         {
-            const float baseHeight=2.10f;
-            float rise=Mathf.Max(0,ladder.Extents.y-baseHeight);
-            if(Mathf.Abs(local.x)>ladder.Extents.x*.40f)return false;
+            const float baseHeight=LadderSectionHeight;
+            var size=ladder.Extents;
+            if(ladder.Stock==StockKind.Scaffold){
+                local=Quaternion.Inverse(ScaffoldLadderFacing)*(local-ScaffoldLadderCentre);
+                size=ScaffoldLadderSize;
+            }
+            float rise=Mathf.Max(0,size.y-baseHeight);
+            if(Mathf.Abs(local.x)>size.x*.49f || Mathf.Abs(local.z)>size.z*.5f+.15f)return false;
             for(int i=0;i<9;i++){
                 var y=LadderRungY(baseHeight,i);
                 if(Mathf.Abs(local.y-(y-rise*.5f))<.075f ||
@@ -95,7 +115,8 @@ namespace Freezer.Foundation
                 (hit.point-eyes.position).sqrMagnitude>3.2f*3.2f || Mathf.Abs(ladder.transform.up.y)<.60f ||
                 ladder.Body.linearVelocity.sqrMagnitude>.09f || ladder.Body.angularVelocity.sqrMagnitude>.36f)return false;
             var local=ladder.transform.InverseTransformPoint(hit.point);
-            if(local.y<ladder.Extents.y*.5f-.38f)return false;
+            // The player can reach both extend and retract while standing on the ground.
+            if(local.y<-.10f)return false;
             bool extend=ladder.Extents.y<2.70f;
             var next=LadderSize(extend?1:0);
             float delta=next.y-ladder.Extents.y;

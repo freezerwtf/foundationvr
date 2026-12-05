@@ -26,7 +26,7 @@ namespace Freezer.Foundation
             public WorldData world;
             public Movable[] motion;
             public MixerPoseData mixer;
-            public float heading,avatarEyeHeight,avatarCalibratedHeight; public bool avatarSeated;
+            public float heading,avatarEyeHeight,avatarCalibratedHeight; public bool avatarSeated; public double poseTime;
         }
         [Serializable] sealed class Movable {public string id;public Vector3 p;public Quaternion q;}
         TcpListener listener;
@@ -52,6 +52,7 @@ namespace Freezer.Foundation
         SiteObject selectedStock;
         float selectionUntil;
         Vector3 peerHead;
+        Quaternion peerRotation;
         bool hasPose;
         internal int CrewRejected {get;private set;}
 
@@ -164,13 +165,7 @@ namespace Freezer.Foundation
                 }
                 if(CrewTime>deadline)throw new TimeoutException();
                 if(authenticated && wire.Idle)TransmitCrew();
-                if(remoteBody)
-                {
-                    // Both people may occupy the spawn point. Keep peer geometry clear of the eyes.
-                    bool visible=(peerHead-eyes.position).sqrMagnitude>(remoteBody.activeSelf?.42f*.42f:.50f*.50f);
-                    if(remoteBody.activeSelf!=visible)remoteBody.SetActive(visible);
-                    if(visible)remoteLabel.rotation=Quaternion.LookRotation(remoteLabel.position-eyes.position);
-                }
+                TickPeerAvatarVisual();
             }catch(Exception e){
                 bool host=listener!=null;
                 if(host){DropPeer();RefreshCrewUI();}else CloseCrew(true);
@@ -242,10 +237,10 @@ namespace Freezer.Foundation
                     if(p.motion==null||p.motion.Length>400+tools.Count)throw new InvalidDataException();
                     foreach(var m in p.motion){
                         if(m==null||m.id==null||!FinitePoint(m.p)||!Unit(m.q))throw new InvalidDataException();
-                        if(replica.TryGetValue(m.id,out var item)){if(item!=held && item!=leftHeld)item.transform.SetPositionAndRotation(m.p,m.q);}
+                        if(replica.TryGetValue(m.id,out var item)){if(item!=held && item!=leftHeld && !IsAssemblyFollower(item))item.transform.SetPositionAndRotation(m.p,m.q);}
                         else if(m.id.StartsWith("palette-tool:",StringComparison.Ordinal)){
                             var remoteTool=tools.FirstOrDefault(t=>t && t.PaletteManaged && t.Id==m.id);
-                            if(remoteTool && remoteTool.gameObject.activeSelf && remoteTool!=guestSaw){remoteTool.Body.isKinematic=true;remoteTool.transform.SetPositionAndRotation(m.p,m.q);}
+                            if(remoteTool && remoteTool.gameObject.activeSelf && remoteTool!=guestSaw && remoteTool.Id!=guestRackItem){remoteTool.Body.isKinematic=true;remoteTool.transform.SetPositionAndRotation(m.p,m.q);}
                         }
                     }
                     break;
@@ -282,6 +277,7 @@ namespace Freezer.Foundation
 
                 if(roleDirty){Send(new Packet{kind="role",editor=crewEditor,epoch=crewEpoch});roleDirty=false;return;}
                 if(pendingReply!=null){Send(new Packet{kind="reply",code=pendingReply});pendingReply=null;return;}
+                if(TryTransmitCrewPose())return;
                 if(CrewTime>=nextSnapshot && (sentRevision!=crewRevision || sentAccepted!=orderAccepted || sentSigned!=signedOrders)){
                     nextSnapshot=CrewTime+.35f;
                     Send(new Packet{kind="site",world=CaptureWorkshop(),revision=crewRevision,lights=lit,shutter=shutterPanel.activeSelf});
@@ -304,10 +300,19 @@ namespace Freezer.Foundation
                     }
                 }
             }
-            if(CrewTime<nextPose)return;
-            nextPose=CrewTime+.10f;
-            Send(new Packet{kind="pose",badge=badgeIndex,head=eyes.position,rotation=eyes.rotation,left=leftTracked,right=rightTracked,
-                lh=leftAnchor.position,rh=rightAnchor.position,avatarEyeHeight=Mathf.Clamp(HeadInRig.y,.30f,2.7f),avatarCalibratedHeight=calibratedHeight,avatarSeated=seated});
+            if(!Hosting)TryTransmitCrewPose();
+        }
+
+        // Real-time pose traffic stays ahead of periodic world/rigid-body snapshots.
+        // Critical grants, revokes and role changes above are still ordered first.
+        bool TryTransmitCrewPose()
+        {
+            if(CrewTime<nextPose)return false;
+            bool sent=Send(new Packet{kind="pose",badge=badgeIndex,head=eyes.position,rotation=eyes.rotation,left=leftTracked,right=rightTracked,
+                lh=leftAnchor.position,rh=rightAnchor.position,avatarEyeHeight=Mathf.Clamp(HeadInRig.y,.30f,2.7f),
+                avatarCalibratedHeight=calibratedHeight,avatarSeated=seated,poseTime=Time.realtimeSinceStartupAsDouble});
+            if(sent)nextPose=CrewTime+1f/15f;
+            return sent;
         }
 
         static bool CanAcceptCrewPlacement(bool hosting,bool signedIn,bool editor,bool pose,bool rightTracked,
@@ -375,7 +380,7 @@ namespace Freezer.Foundation
                     if(stockToMove==target || !CanGrab(stockToMove) || !pieces.Contains(stockToMove) ||
                         (stockToMove.transform.position-peerHead).sqrMagnitude>12.25f || hit.normal.y<.75f || OverUncuredFooting(hit.point))return false;
                     stockToMove.Body.position=hit.point+Vector3.up*(stockToMove.Extents.y*.5f+.015f);
-                    stockToMove.Body.rotation=Quaternion.LookRotation(Facing(remoteHead.rotation));
+                    stockToMove.Body.rotation=Quaternion.LookRotation(Facing(peerRotation));
                     stockToMove.Body.linearVelocity=Vector3.zero;stockToMove.Body.angularVelocity=Vector3.zero;
                     crewRevision++;return true;
                 case "Brick":case "Timber":case "Steel":
@@ -421,14 +426,14 @@ namespace Freezer.Foundation
             var present=new HashSet<string>();
             foreach(var p in w.Pieces){
                 present.Add(p.Id);
-                if(replica.TryGetValue(p.Id,out var old) && (old.Stock!=p.Stock || old.Extents!=p.Size || !SameCutFootprint(old.CutFootprint,p.CutFootprint) || old.Marks.Count>p.Marks.Count || !old.Marks.SequenceEqual(p.Marks.Take(old.Marks.Count)))){
+                if(replica.TryGetValue(p.Id,out var old) && (old.Stock!=p.Stock || old.Extents!=p.Size || !SameCutFootprint(old.CutFootprint,p.CutFootprint) || !SameMetalCut(old.MetalCut,p.MetalCut) || old.Marks.Count>p.Marks.Count || !old.Marks.SequenceEqual(p.Marks.Take(old.Marks.Count)))){
                     RemoveReplica(old);old=null;
                 }
                 if(!old){
-                    old=Spawn(p.Stock,p.Size,p.Position,p.Rotation,p.Id);ApplyCutFootprint(old,p.CutFootprint);
+                    old=Spawn(p.Stock,p.Size,p.Position,p.Rotation,p.Id);ApplyCutFootprint(old,p.CutFootprint);ApplyMetalCut(old,p.MetalCut);
                     replica[p.Id]=old;old.Body.isKinematic=true;
                 }
-                if(old!=held && old!=leftHeld)old.transform.SetPositionAndRotation(p.Position,p.Rotation);old.WasCut=p.WasCut;
+                if(old!=held && old!=leftHeld && !IsAssemblyFollower(old))old.transform.SetPositionAndRotation(p.Position,p.Rotation);old.WasCut=p.WasCut;
                 old.SupplyUnits=p.SupplyUnits;old.BucketSoil=p.BucketSoil;old.MortarUnits=p.MortarUnits;RefreshMortarBucket(old);RefreshBrickMortar(old);RefreshAggregateFill(old);RestoreWheelbarrowCargo(old,p);RestoreWorkshopMachineCargo(old,p);old.PaintColour=p.PaintColour;RefreshPaintPot(old);RestorePaint(old,p.Paint);RestoreIncisions(old,p.Incisions);
                 if(p.DrywallScored && !old.DrywallScored)SetDrywallScore(old,p.DrywallScoreX);
                 for(int i=old.Marks.Count;i<p.Marks.Count;i++)AddMark(old,p.Marks[i]);
@@ -463,7 +468,7 @@ namespace Freezer.Foundation
                     if(tool==guestSaw)CancelGuestSaw();
                     tool.gameObject.SetActive(false);continue;
                 }
-                if(tool==guestSaw)continue;
+                if(tool==guestSaw || tool.Id==guestRackItem)continue;
                 tool.Body.isKinematic=true;tool.Body.detectCollisions=true;
                 tool.transform.SetPositionAndRotation(saved.Position,saved.Rotation);
                 tool.gameObject.SetActive(true);
@@ -478,6 +483,7 @@ namespace Freezer.Foundation
 
         void RemoveReplica(SiteObject item)
         {
+            if(item.Id==guestRackItem || IsAssemblyFollower(item))CancelGuestRack();
             replica.Remove(item.Id);pieces.Remove(item);item.gameObject.SetActive(false);Destroy(item.gameObject);
         }
     }
