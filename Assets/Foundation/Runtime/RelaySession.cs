@@ -51,7 +51,37 @@ namespace Freezer.Foundation
             RefreshCrewUI();
         }
         bool RelaySend(RelayMessage msg)=>relay!=null && relay.Send(JsonUtility.ToJson(msg));
-        bool SendRelayGame(Packet p)=> (relayHost || (relayHostOnline && !relayAwaitingSite)) && RelaySend(new RelayMessage{type="game",payload=JsonUtility.ToJson(p)});
+        [Serializable] sealed class RelayGameFrame
+        {
+            public string type="game",payload;
+        }
+        [Serializable] sealed class RelayGuestPacket
+        {
+            // Unity materializes empty fields for non-nullable nested classes. Serialize only the
+            // guest schema so absent world/animation snapshots cannot exceed the server's 2 KiB cap.
+            public string kind,code,tool;
+            public int version,epoch,revision,badge,quantity,stock,variant;
+            public bool left,right,avatarSeated;
+            public Vector3 head,lh,rh,point;
+            public Quaternion rotation;
+            public float heading,avatarEyeHeight,avatarCalibratedHeight;
+            public RelayGuestPacket(Packet p)
+            {
+                kind=p.kind;code=p.code;tool=p.tool;version=p.version;epoch=p.epoch;revision=p.revision;
+                badge=p.badge;quantity=p.quantity;stock=p.stock;variant=p.variant;
+                left=p.left;right=p.right;avatarSeated=p.avatarSeated;
+                head=p.head;lh=p.lh;rh=p.rh;point=p.point;rotation=p.rotation;
+                heading=p.heading;avatarEyeHeight=p.avatarEyeHeight;avatarCalibratedHeight=p.avatarCalibratedHeight;
+            }
+        }
+        bool SendRelayGame(Packet p)
+        {
+            if(relay==null || (!relayHost && (!relayHostOnline || relayAwaitingSite)))return false;
+            var frame=new RelayGameFrame{payload=relayHost?JsonUtility.ToJson(p):JsonUtility.ToJson(new RelayGuestPacket(p))};
+            string encoded=JsonUtility.ToJson(frame);
+            if(!relayHost && System.Text.Encoding.UTF8.GetByteCount(encoded)>2048)return false;
+            return relay.Send(encoded);
+        }
         void UpdateRelay()
         {
             if(relay==null)return;
