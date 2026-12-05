@@ -1,0 +1,23 @@
+{
+  "closed_handle_xyz": [
+    1.7200000286102295,
+    -1.3899999856948853,
+    1.2350000143051147
+  ],
+  "open_handle_xyz": [
+    2.8191983699798584,
+    -0.27213698625564575,
+    1.2350000143051147
+  ],
+  "pivot_xyz": [
+    1.8006000518798828,
+    -0.3698999881744385,
+    0.02319999970495701
+  ],
+  "floor_z": 0.0232,
+  "shell_triangles": 140208,
+  "door_triangles": 3112,
+  "model_triangles": 143320,
+  "open_degrees_blender_up": 100,
+  "note": "Private staging scene only. Footprints are anchors, not benches or gameplay. Unity needs interaction, colliders, lighting and mobile profiling."
+}
