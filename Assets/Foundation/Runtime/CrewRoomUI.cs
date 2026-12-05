@@ -217,7 +217,12 @@ namespace Freezer.Foundation
             if(!atTitle){
                 if(!workshopPracticeActive){
                     Label(menuPage,"Room status",CrewJoinCodeLabel,27,105,740,54,23,UiCream);
-                    if(CrewProtocol>=2)UiButton(menuPage,"PROFILE",27,185,245,48,OpenCrewProfile,display:"Player profile");
+                    if(CrewProtocol>=2){
+                        UiButton(menuPage,"PROFILE",27,185,245,48,OpenCrewProfile,display:"Player profile");
+                        if(crewPlayerKey.Length>0)
+                            UiButton(menuPage,"RETRY ONLINE",286,185,245,48,()=>{crewAutoPending=false;BeginRelay(true);},display:"Retry online");
+                    }
+                    if(CrewRelayNeedsUpgrade)Label(menuPage,"Online compatibility",RelayVersionHelp,27,251,746,55,19,UiMute);
                 }
                 return;
             }

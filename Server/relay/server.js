@@ -90,7 +90,8 @@ function endRoom(room) {
   }
 }
   const profiles=createProfiles({file:profileFile,ownerProof:options.ownerProof||process.env.FOUNDATION_OWNER_PROFILE_SHA256,
-    clock:()=>now(), verifiedPlusForAccount:options.verifiedPlusForAccount});
+    clock:()=>now(), verifiedPlusForAccount:options.verifiedPlusForAccount,
+    staffAccountIds:options.staffAccountIds ?? process.env.FOUNDATION_STAFF_ACCOUNT_IDS});
   // In production Cloudflare rewrites this header. Never trust it on a directly reachable origin.
   const useCloudflareAddress = process.env.FOUNDATION_TRUST_CLOUDFLARE_IP==='1';
   const attempts=new Map();
@@ -112,7 +113,7 @@ function endRoom(room) {
     if (bugReportHandler(req,res)) return;
     if (req.method==='GET' && req.url==='/healthz') {
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
-      res.end(JSON.stringify({status:'ok'}));return;
+      res.end(JSON.stringify({status:'ok',protocols:[VERSION,PROFILE_VERSION]}));return;
     }
     res.writeHead(404); res.end();
   });

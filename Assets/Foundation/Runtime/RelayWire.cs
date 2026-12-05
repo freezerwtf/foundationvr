@@ -19,7 +19,29 @@ namespace Freezer.Foundation
         readonly UTF8Encoding utf8=new UTF8Encoding(false,true);
         int queued, incoming;
         public readonly Task Connect;
-        public Exception Failure {get;private set;}
+        Exception failure;
+        public Exception Failure=>Volatile.Read(ref failure);
+        internal sealed class RelayClosedException : IOException
+        {
+            public readonly bool UnsupportedVersion;
+            public RelayClosedException(WebSocketCloseStatus? status,string reason):base("Relay closed connection")
+            {
+                // Preserve only the recognized protocol signal; do not surface external text.
+                UnsupportedVersion=status==WebSocketCloseStatus.PolicyViolation &&
+                    string.Equals(reason,"Unsupported version",StringComparison.Ordinal);
+            }
+        }
+        internal static bool IsVersionMismatch(Exception error)
+        {
+            for(var current=error;current!=null;current=current.InnerException)
+                if(current is RelayClosedException close && close.UnsupportedVersion)return true;
+            return false;
+        }
+        void RememberFailure(Exception error)
+        {
+            if(error is RelayClosedException)Interlocked.Exchange(ref failure,error);
+            else Interlocked.CompareExchange(ref failure,error,null);
+        }
         public bool Idle=>Volatile.Read(ref queued)==0 && socket.State==WebSocketState.Open;
         public RelayWire(Uri address)
         {
@@ -31,7 +53,7 @@ namespace Freezer.Foundation
             try{
                 await socket.ConnectAsync(address,cancel.Token);
                 _=ReceiveLoop();_=SendLoop();
-            }catch(Exception e){if(!cancel.IsCancellationRequested)Failure=e;throw;}
+            }catch(Exception e){if(!cancel.IsCancellationRequested)RememberFailure(e);throw;}
         }
         public bool Send(string text)
         {
@@ -55,7 +77,7 @@ namespace Freezer.Foundation
                     await socket.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,cancel.Token);
                     Interlocked.Decrement(ref queued);
                 }
-            }catch(Exception e){if(!cancel.IsCancellationRequested)Failure=e;}
+            }catch(Exception e){if(!cancel.IsCancellationRequested)RememberFailure(e);}
         }
         async Task ReceiveLoop()
         {
@@ -66,7 +88,8 @@ namespace Freezer.Foundation
                         WebSocketReceiveResult result;
                         do{
                             result=await socket.ReceiveAsync(new ArraySegment<byte>(buffer),cancel.Token);
-                            if(result.MessageType==WebSocketMessageType.Close)throw new EndOfStreamException("Relay closed connection");
+                            if(result.MessageType==WebSocketMessageType.Close)
+                                throw new RelayClosedException(result.CloseStatus,result.CloseStatusDescription);
                             if(result.MessageType!=WebSocketMessageType.Text || memory.Length+result.Count>8_000_000)throw new InvalidDataException("Invalid relay frame");
                             memory.Write(buffer,0,result.Count);
                         }while(!result.EndOfMessage);
@@ -74,7 +97,7 @@ namespace Freezer.Foundation
                         received.Enqueue(utf8.GetString(memory.ToArray()));
                     }
                 }
-            }catch(Exception e){if(!cancel.IsCancellationRequested)Failure=e;}
+            }catch(Exception e){if(!cancel.IsCancellationRequested)RememberFailure(e);}
         }
 #if FOUNDATION_CREW_TEST
         internal void InterruptForTest(){socket.Abort();}

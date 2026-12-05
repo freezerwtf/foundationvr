@@ -22,9 +22,10 @@ namespace Freezer.Foundation
                 }
                 // The start screen is its own stationary space. Do not render the
                 // loaded world, floor, avatar, hands or action HUD behind its menu.
-                view.cullingMask=(1<<31)|(1<<30);
-                view.clearFlags=CameraClearFlags.SolidColor;
-                view.backgroundColor=new Color(.057f,.072f,.078f);
+                ShowStationaryTitleBackdrop(true);
+                view.cullingMask=StationaryTitleMask;
+                view.clearFlags=RenderSettings.skybox?CameraClearFlags.Skybox:CameraClearFlags.SolidColor;
+                view.backgroundColor=new Color(.34f,.43f,.48f);
                 walkingVelocity=Vector3.zero;verticalVelocity=0;virtualCrouchOffset=0;
                 roomHeadKnown=false;ResetMovementActions(true);
                 if(teleportAiming)HandleTeleport(false,rightAim,false);
@@ -32,6 +33,7 @@ namespace Freezer.Foundation
                 rightGlove?.SetVisible(false);leftGlove?.SetVisible(false);
             }else if(titleSceneShowing){
                 titleSceneShowing=false;
+                ShowStationaryTitleBackdrop(false);
                 view.cullingMask=worldCameraMask;
                 view.clearFlags=worldCameraClear;
                 view.backgroundColor=worldCameraColor;
@@ -42,7 +44,7 @@ namespace Freezer.Foundation
             if(!introComplete){DrawStudioIntro();return;}
             if(hardwareXR && !titleFitConfirmed){DrawHeight();return;}
             if(EnsureCrewProfileOnTitle())return;
-            Fill(menuPage,"Studio backdrop",-470,-310,1740,1060,new Color32(14,19,22,255));
+            // The real workshop vignette fills the background; keep only the central menu card opaque.
             Fill(menuPage,"Start frame",62,14,676,423,UiLine);
             Fill(menuPage,"Start panel",63,15,674,421,UiInk);
             Fill(menuPage,"Accent",91,43,36,3,UiGold);

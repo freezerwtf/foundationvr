@@ -24,10 +24,10 @@ namespace Freezer.Foundation
             ("Shovel, gravel and stakes","Scoop with the blade through the dirt, then tip it into a hole or pile. Scoop loose piles again to reuse them. Lay out a rectangle with stakes for a neater excavation.","SCOOP"),
             ("Bricklaying","Load the brick tool from the mortar pail, hold it near a brick and pull Trigger to coat it. Lay the next brick while the mortar is dark and wet; it lightens as it sets.","MORTAR"),
             ("Plasterboard and knife","Extend the blade before scoring the face of plasterboard or carving timber. Retract it when done. For plaster, load the plastering float and stroke it across the broad board face.","BLADE"),
-            ("Welder","Hold the torch near a meeting edge between two metal pieces and follow the seam as you weld. Look for the sparks and the seam left behind.","SEAM"),
+            ("Welder","Hold Trigger with the tip against metal and move it to lay a bead. Hold steady where two pieces touch to join them.","SEAM"),
             ("Paint","Dip the paintbrush bristles in a paint container. Brush the object to apply the colour. Reload the brush when it runs dry.","BRUSH"),
             ("Ladder and toolbelt","Grip a rung and climb hand over hand. If you have the toolbelt, release a tool near your hip to store it and grip the same slot to retrieve it.","BELT"),
-            ("Tape and angle grinder","Aim and pull Trigger to mark a start point. Aim at a second spot and pull Trigger to measure. Use the grinder on metal, not timber.","TOOLS"),
+            ("Tape and angle grinder","Aim and pull Trigger to mark a start point. Aim at a second spot and pull Trigger to measure. Hold Trigger with the disc against any metal face to grind. Hold the disc across loose stock to cut it.","TOOLS"),
             ("Saving","In your own world, choose Pause, then Save to name one of ten slots. If you want automatic saves, choose a target slot in Autosave. Tutorial practice never changes your save slots.","SAVE"),
         };
         int manualPage;

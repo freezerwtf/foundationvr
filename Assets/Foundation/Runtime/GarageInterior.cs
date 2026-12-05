@@ -37,38 +37,36 @@ namespace Freezer.Foundation
 
             var clayPhoto=Resources.Load<Texture2D>("WorkshopScans/ClayBrick");
             if(clayPhoto){brick.mainTexture=clayPhoto;brick.color=Color.white;brick.SetFloat("_Glossiness",.09f);}
-            selectedShedActive=TryBuildSelectedShed();
-            exactGarageActive=!selectedShedActive && TryBuildExactGarage();
+            exactGarageActive=TryBuildExactGarage();
             LightGarage();
-            if(selectedShedActive)BuildSelectedShedSwitch();
-            else if(exactGarageActive)BuildActiveShutter();
+            if(exactGarageActive)BuildActiveShutter();
             else {
                 BuildGarageShell();
                 BuildFabricationBenches();
                 BuildStores();
             }
 
-            if(!selectedShedActive)BuildWorkshopSwitchgear();
+            BuildWorkshopSwitchgear();
 
-            BuildGaragePaletteTool(ToolKind.Hammer,new(-1.17f,1.60f,6.46f));
-            BuildGaragePaletteTool(ToolKind.Pencil,new(-.85f,1.55f,6.45f));
-            BuildGaragePaletteTool(ToolKind.HandSaw,new(-.20f,1.64f,6.43f));
-            BuildGaragePaletteTool(ToolKind.Drill,new(.70f,1.21f,6.32f));
-            BuildGaragePaletteTool(ToolKind.Welder,new(-2.35f,1.21f,6.20f));
-            BuildGaragePaletteTool(ToolKind.Trowel,new(1.42f,1.19f,6.32f));
-            BuildGaragePaletteTool(ToolKind.BrickTrowel,new(1.32f,1.19f,6.32f));
-            BuildGaragePaletteTool(ToolKind.PlasteringFloat,new(1.18f,1.20f,6.28f));
-            BuildGaragePaletteTool(ToolKind.Eraser,new(-.74f,1.21f,6.30f));
-            BuildGaragePaletteTool(ToolKind.Shovel,new(-3.10f,.72f,1.42f));
+            BuildPaletteTool(ToolKind.Hammer,new(-1.17f,1.60f,6.46f));
+            BuildPaletteTool(ToolKind.Pencil,new(-.85f,1.55f,6.45f));
+            BuildPaletteTool(ToolKind.HandSaw,new(-.20f,1.64f,6.43f));
+            BuildPaletteTool(ToolKind.Drill,new(.70f,1.21f,6.32f));
+            BuildPaletteTool(ToolKind.Welder,new(-2.35f,1.21f,6.20f));
+            BuildPaletteTool(ToolKind.Trowel,new(1.42f,1.19f,6.32f));
+            BuildPaletteTool(ToolKind.BrickTrowel,new(1.32f,1.19f,6.32f));
+            BuildPaletteTool(ToolKind.PlasteringFloat,new(1.18f,1.20f,6.28f));
+            BuildPaletteTool(ToolKind.Eraser,new(-.74f,1.21f,6.30f));
+            BuildPaletteTool(ToolKind.Shovel,new(-3.10f,.72f,1.42f));
 
 
             // All layouts share the same hidden tool inventory.
-            BuildGaragePaletteTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
-            BuildGaragePaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));
-            BuildGaragePaletteTool(ToolKind.SpiritLevel,new(1.05f,1.20f,6.23f));
-            BuildGaragePaletteTool(ToolKind.Paintbrush,new(1.43f,1.20f,6.40f));
-            BuildGaragePaletteTool(ToolKind.MeasuringTape,new(.15f,1.21f,6.32f));
-            BuildGaragePaletteTool(ToolKind.AngleGrinder,new(.42f,1.21f,6.32f));
+            BuildPaletteTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
+            BuildPaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));
+            BuildPaletteTool(ToolKind.SpiritLevel,new(1.05f,1.20f,6.23f));
+            BuildPaletteTool(ToolKind.Paintbrush,new(1.43f,1.20f,6.40f));
+            BuildPaletteTool(ToolKind.MeasuringTape,new(.15f,1.21f,6.32f));
+            BuildPaletteTool(ToolKind.AngleGrinder,new(.42f,1.21f,6.32f));
         }
         void LightGarage()
         {
@@ -104,11 +102,11 @@ namespace Freezer.Foundation
             portalDaylight.range=10.2f;portalDaylight.spotAngle=95f;portalDaylight.innerSpotAngle=58f;
             portalDaylight.transform.SetPositionAndRotation(new(0,2.23f,-1.18f),Quaternion.Euler(10,0,0));
             UpdatePortalDaylight();
-            var fillPositions=selectedShedActive?SelectedShedLightAnchors():exactGarageActive?
+            var fillPositions=exactGarageActive?
                 new[]{new Vector2(-1.356f,3.345f),new Vector2(1.865f,2.102f)}:StripLayout;
             foreach(var location in fillPositions){
                 var lamp=new GameObject("Bench strip bounce").AddComponent<Light>();
-                lamp.type=LightType.Point;lamp.transform.position=new(location.x,selectedShedActive?2.23f:2.79f,location.y);
+                lamp.type=LightType.Point;lamp.transform.position=new(location.x,2.79f,location.y);
                 lamp.color=exactGarageActive?new Color(1f,.984f,.951f):new Color(1f,.96f,.89f);lamp.intensity=exactGarageActive?1.53f:1.34f;lamp.range=5.1f;
                 lamp.renderMode=LightRenderMode.ForceVertex;lamp.shadows=LightShadows.None;lamps.Add(lamp);
             }
@@ -203,16 +201,13 @@ namespace Freezer.Foundation
             if(!near && !aimed)return false;
             if(shutterGripLeft || shutterGripRight)return true;
             shutterGripLeft=left;shutterGripRight=!left;desktopShutterGrip=aimed && !near;
-            shutterGripStart=hand.position.y;shutterGripTravel=shutterTravel;
-            shutterGripPitch=selectedShedActive?eyes.eulerAngles.y:eyes.eulerAngles.x;
-            if(selectedShedActive)selectedShedHandStart=SelectedShedHandleAngle(hand.position);
+            shutterGripStart=hand.position.y;shutterGripTravel=shutterTravel;shutterGripPitch=eyes.eulerAngles.x;
             return true;
         }
         void SetShutterTravel(float travel)
         {
             shutterTravel=Mathf.Clamp01(travel);
             UpdatePortalDaylight();
-            if(selectedShedActive){ApplySelectedShedTravel(shutterTravel);return;}
             float top=exactGarageActive?2.85f:2.73f;
             float height=(exactGarageActive?2.73f:2.70f)*shutterTravel;
             shutterPanel.SetActive(height>.002f);
@@ -230,7 +225,6 @@ namespace Freezer.Foundation
         void UpdateShutterGrip(Transform hand)
         {
             if(!hand)return;
-            if(selectedShedActive){UpdateSelectedShedHandle(hand);return;}
             float movement=desktopShutterGrip ? -Mathf.DeltaAngle(shutterGripPitch,eyes.eulerAngles.x)*.02f : hand.position.y-shutterGripStart;
             float next=Mathf.Clamp01(shutterGripTravel-movement/.80f);
             if(next>shutterTravel && ((Mathf.Abs(eyes.position.x)<3.05f && Mathf.Abs(eyes.position.z-.15f)<.6f) ||

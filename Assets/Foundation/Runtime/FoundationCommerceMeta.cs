@@ -131,7 +131,8 @@ namespace Freezer.Foundation
             commerceState=state;
             commerceFreshUntil=Time.realtimeSinceStartup+90f;
             commerceBusy=false;
-            commerceStatus=state.products.Count>0?"Purchases open in Meta’s checkout.":"No offers are available on this account.";
+            commerceStatus = !catalogComplete ? "Ownership checked, but the Meta catalogue did not load. Try restoring purchases." :
+                state.products.Count > 0 ? "Purchases open in Meta's checkout." : "No offers are available on this Meta account.";
             RefreshFoundationShopUI();
         }
 

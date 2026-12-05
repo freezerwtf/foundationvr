@@ -42,23 +42,24 @@ namespace Freezer.Foundation
             "Shirt, trouser and glove collections in one one-off purchase.",
             "Reflective orange and yellow sets; matching tops and trousers.",
             "Matching navy, charcoal and tan utility finishes.",
-            "Monthly membership with toolbelt access. Not ready to buy."
+            "Monthly membership with toolbelt access."
         };
         CommerceActivation commerceConfig;
         CommerceState commerceState;
         bool commerceInitialized, commerceBusy, commerceWardrobe, commercePlatformReady;
         int commerceGeneration;
+        bool commerceWasOffline;
         float commerceFreshUntil, commerceDeadline, commerceNextRefresh, wardrobeNextCheck;
         string commerceStatus = "Store not available in this build.";
         int equippedShirt = -1, equippedPants = -1, equippedGloves = -1;
 
         bool CommerceVerified => commerceState != null && Time.realtimeSinceStartup < commerceFreshUntil &&
             Application.internetReachability != NetworkReachability.NotReachable;
-        bool HasFoundationPremium => IsVerifiedFoundationPlus || (CommerceVerified && commerceConfig != null && commerceConfig.enableMonthlyPlus && commerceState.plusUntilUtc > DateTime.UtcNow);
+        bool HasFoundationPremium => IsVerifiedFoundationStaff || IsVerifiedFoundationPlus || (CommerceVerified && commerceConfig != null && commerceConfig.enableMonthlyPlus && commerceState.plusUntilUtc > DateTime.UtcNow);
         bool OwnsFoundationCollection(int item)
         {
             if (item < 0 || item > CommercePlus) return false;
-            if (IsVerifiedFoundationOwner) return true;
+            if (IsVerifiedFoundationOwner || IsVerifiedFoundationStaff) return true;
             if (item == CommercePlus) return HasFoundationPremium;
             if (!CommerceVerified || commerceConfig == null) return false;
             if (item >= 3) return commerceState.durable.Contains(commerceConfig.Skus()[item]);
@@ -107,6 +108,17 @@ namespace Freezer.Foundation
 #endif
             }
             var now = Time.realtimeSinceStartup;
+            bool offline = Application.internetReachability == NetworkReachability.NotReachable;
+            if (offline != commerceWasOffline)
+            {
+                commerceWasOffline = offline;
+                if (commerceConfig != null)
+                {
+                    if (offline) commerceState = null;
+                    commerceNextRefresh = now;
+                    RefreshFoundationShopUI();
+                }
+            }
             if (commerceBusy && now >= commerceDeadline)
             {
                 commerceGeneration++;
@@ -146,9 +158,11 @@ namespace Freezer.Foundation
             if (menuTab == FoundationShopPage && IsMainMenuOpen()) DrawMenuPage();
         }
 
-        void RefreshFoundationCommerce()
+        void RestoreFoundationCommerce() => RefreshFoundationCommerce(true);
+
+        void RefreshFoundationCommerce(bool restoring = false)
         {
-            if (commerceBusy || commerceConfig == null || IsVerifiedFoundationOwner) return;
+            if (commerceBusy || commerceConfig == null || IsVerifiedFoundationOwner || IsVerifiedFoundationStaff) return;
             if (Application.internetReachability == NetworkReachability.NotReachable)
             {
                 commerceState = null;
@@ -160,7 +174,7 @@ namespace Freezer.Foundation
             commerceBusy = true;
             commerceDeadline = Time.realtimeSinceStartup + 22f;
             commerceNextRefresh = Time.realtimeSinceStartup + 60f;
-            commerceStatus = "Checking Meta store and ownership…";
+            commerceStatus = restoring ? "Restoring purchases from Meta." : "Checking Meta store and ownership.";
             RefreshFoundationShopUI();
             RefreshFoundationMetaStore(++commerceGeneration);
 #endif
@@ -176,7 +190,7 @@ namespace Freezer.Foundation
         bool MayDisplayCheckout(int i, out VerifiedOffer offer)
         {
             offer = default;
-            if (i<0 || i>CommercePlus || IsVerifiedFoundationOwner || commerceBusy || !CommerceVerified || commerceConfig == null || (i == CommercePlus && !commerceConfig.enableMonthlyPlus) || OwnsFoundationCollection(i) ||
+            if (i<0 || i>CommercePlus || IsVerifiedFoundationOwner || IsVerifiedFoundationStaff || commerceBusy || !CommerceVerified || commerceConfig == null || (i == CommercePlus && !commerceConfig.enableMonthlyPlus) || OwnsFoundationCollection(i) ||
                 (i == 3 && OwnedPacks() > 0)) return false;
             string sku = commerceConfig.Skus()[i == CommercePlus ? CommerceMonthly : i];
             return commerceState.products.TryGetValue(sku,out offer) && !string.IsNullOrWhiteSpace(offer.price);
@@ -202,7 +216,11 @@ namespace Freezer.Foundation
             UiButton(menuPage,"FOUNDATION STORE BACK",655,19,122,35,()=>{menuTab=0;DrawMenuPage();},display:"Back");
             if (commerceWardrobe) { DrawFoundationWardrobe(); return; }
 
-            Label(menuPage,"Foundation store disclaimer","Optional extras. Building materials, free colours, multiplayer and saves stay free.",24,60,751,28,15,UiMute);
+            bool preview = commerceConfig == null;
+            bool offline = Application.internetReachability == NetworkReachability.NotReachable;
+            bool showOffers = !preview && !offline && CommerceVerified && !commerceBusy;
+            Label(menuPage,"Foundation store disclaimer",preview ? "Catalogue preview  /  No purchases in this build" :
+                "Optional extras. Building materials, free colours, multiplayer and saves stay free.",24,60,751,28,15,UiMute);
             for (int item = 0; item < CommerceNames.Length; item++)
             {
                 int choice = item, y = 88 + 41 * item;
@@ -212,16 +230,20 @@ namespace Freezer.Foundation
                 if (MayDisplayCheckout(choice,out var offer))
                     UiButton(menuPage,"FOUNDATION BUY "+choice,583,y+2,181,33,()=>BuyFoundationOffer(choice),true,true,
                         display:item==CommercePlus?offer.price+" / month":offer.price);
-                else
+                else if (OwnsFoundationCollection(item) || (showOffers && commerceState.products.Count > 0))
                 {
-                    string state = OwnsFoundationCollection(item) ? (IsVerifiedFoundationOwner?"Studio access":item==CommercePlus?"Active":"Owned") :
-                        (item==3 && OwnedPacks()>0?"Own parts separately":"Unavailable");
+                    string state = OwnsFoundationCollection(item) ? (IsVerifiedFoundationOwner?"Studio access":IsVerifiedFoundationStaff?"Staff access":item==CommercePlus?"Active":"Owned") :
+                        (item==3 && OwnedPacks()>0?"Own parts separately":"Not offered");
                     Label(menuPage,"Offer status",state,580,y+2,184,32,15,UiMute,FontStyle.Normal,TextAnchor.MiddleCenter);
                 }
             }
-            Label(menuPage,"Store feedback",IsVerifiedFoundationOwner?"Verified studio account: all extras included.":commerceStatus,25,379,550,46,15,UiMute);
-            if (commerceConfig != null && !commerceBusy && !IsVerifiedFoundationOwner)
-                UiButton(menuPage,"FOUNDATION RESTORE",580,384,185,34,RefreshFoundationCommerce,display:"Restore purchases");
+            string feedback = IsVerifiedFoundationOwner ? "Verified studio account: all extras included." :
+                IsVerifiedFoundationStaff ? "Verified staff account: all in-game extras included." :
+                preview ? "The free wardrobe is available. This build cannot buy or restore paid extras." :
+                offline ? "You're offline. Go online to check purchases; the free wardrobe still works." : commerceStatus;
+            Label(menuPage,"Store feedback",feedback,25,379,550,46,15,UiMute);
+            if (!preview && !offline && !commerceBusy && !IsVerifiedFoundationOwner && !IsVerifiedFoundationStaff)
+                UiButton(menuPage,"FOUNDATION RESTORE",580,384,185,34,RestoreFoundationCommerce,display:"Restore purchases");
         }
 
         static readonly string[][] FoundationWardrobeNames = {

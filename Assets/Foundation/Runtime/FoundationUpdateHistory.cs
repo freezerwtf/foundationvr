@@ -21,6 +21,10 @@ namespace Freezer.Foundation
 
         // Match recorded builds. An internal build is not a public or private-beta release.
         static readonly HistoryRelease[] FoundationHistory={
+            new("0.10.2","Quest playtest", "A 3D workshop backdrop for startup menus and complimentary in-game extras for approved Staff accounts.",
+                "The experimental shed and the startup studio-code prompt.",
+                "Grinding and welding can leave marks on a single piece of metal. The shop shows a catalogue preview when checkout is not enabled.",
+                "Clearer connection errors and recovery for a username already registered on this headset."),
             new("0.10.1","", "Wheelbarrow, excavator, dump truck, OSB, spirit level, and a Vehicles tab.", "Automatic join-code expiry and the oversized no-dig boundary.", "Up to two of each tool per player; workshop-only Plus sharing; smaller shovel scoops and deeper terrain.", "Controller beams stop at menu surfaces. Place and preview stacks directly on supported pieces. Clearer feedback when a world is offline."),
             new("0.10.0","Internal build", "Ladders, hinges, cinder blocks, metal pipes, measuring tape, angle grinder, more stock sizes, illustrated tutorial, bug reports, Update Logs, a new app icon and 13 spatial sound effects.",
                 "The old Shift Book link and in-game Join option.",

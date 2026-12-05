@@ -65,6 +65,7 @@ test('persistent case-insensitive profiles, authenticated Owner, persistent six-
     assert.ok(!fs.readFileSync(options.profileFile,'utf8').includes(ownerKey));
     await start();
     const health=await fetch(url.replace('ws:','http:')+'/healthz');assert.equal(health.status,200);
+    assert.deepEqual((await health.json()).protocols,[1,2]);
     const forged=await create(intruderKey);assert.equal(await forged.closed,1008);
     const worldId=crypto.randomBytes(16).toString('hex');
     const host=await create(ownerKey,worldId);

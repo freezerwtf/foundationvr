@@ -472,6 +472,15 @@ namespace Freezer.Foundation
                 "Sheet metal was missing or used bar geometry");
             var rightSteel=Spawn(panelStock,panelSize,seam+Vector3.right*(panelSize.x*.5f)+Vector3.up*(.03f-panelSize.y*.5f),Quaternion.identity);
             void WeldTip(Vector3 point)=>torch.transform.position+=point-torch.WorkingTip.position;
+            Require(WeldContactCanJoin(Vector3.zero,Vector3.right*.002f,Vector3.up*.02f,.041f) &&
+                !WeldContactCanJoin(Vector3.zero,Vector3.right*.010f,Vector3.up*.02f,.041f) &&
+                !WeldContactCanJoin(Vector3.zero,Vector3.right*.002f,Vector3.up*.30f,.041f),
+                "Weld contact accepted non-touching or remote metal surfaces");
+            WeldTip(seam+Vector3.left*.20f+Vector3.up*.031f);Physics.SyncTransforms();
+            for(int w=0;w<20;w++)UpdatePhysicalWeld(torch,true,.05f);
+            Require(joints.Count==0 && surfaceWeldBeads.Any(bead=>bead && bead.transform.parent==leftSteel.transform),
+                "Single steel piece should receive a bead without creating a joint");
+            UpdatePhysicalWeld(torch,false,.05f);
             WeldTip(seam+Vector3.up*.50f);Physics.SyncTransforms();
             for(int w=0;w<17;w++)UpdatePhysicalWeld(torch,true,.05f);
             Require(joints.Count==0,"Remote torch joined steel");

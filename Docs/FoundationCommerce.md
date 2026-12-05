@@ -22,3 +22,8 @@ Verified `com.meta.xr.sdk.platform@210.0.0` at Meta's npm registry. It declares 
 5. Refresh uses live paginated Meta ownership after app entitlement, refuses remote catalog data with unknown product type, never restores paid benefits from local settings, and re-reads ownership after checkout. A successful checkout callback alone cannot grant benefits. Locally gated access has no server-economy authority. Use the official verified server-side path before adding paid multiplayer capabilities or proof of ownership to shared state.
 
 Use a signed and legally authorised release process and make no paid products available until their promised cosmetics/benefits and easy account management work end to end.
+
+
+## Shop states in this candidate
+
+The current sideload has a catalogue preview, not checkout. It shows one preview notice and keeps the free wardrobe accessible. It does not display invented prices, repeated availability badges, or an inert Restore purchases button. An approved, eligible commerce build shows separate offline, ownership-check, restore, and catalogue-failure messages; only current verified Meta offers enable checkout.

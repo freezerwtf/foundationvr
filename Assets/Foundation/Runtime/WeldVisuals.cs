@@ -10,6 +10,42 @@ namespace Freezer.Foundation
         readonly List<string> removedWelds=new();
         readonly HashSet<string> visibleWelds=new();
         const int MaxWeldSparks=14;
+        const float WeldJoinGap=.003f;
+        const int MaxSurfaceWeldBeads=128;
+        readonly GameObject[] surfaceWeldBeads=new GameObject[MaxSurfaceWeldBeads];
+        int surfaceWeldCursor;
+        float nextSurfaceWeld;
+        SiteObject lastSurfaceWeldOwner;
+        Vector3 lastSurfaceWeldPoint;
+        static bool WeldContactCanJoin(Vector3 a,Vector3 b,Vector3 tip,float reach) =>
+            (a-b).sqrMagnitude<=WeldJoinGap*WeldJoinGap &&
+            (a-tip).sqrMagnitude<=reach*reach && (b-tip).sqrMagnitude<=reach*reach;
+
+        bool DrawSurfaceWeldBead(SiteObject owner,Vector3 point,Vector3 direction)
+        {
+            if(Time.unscaledTime<nextSurfaceWeld)return false;
+            var local=owner.transform.InverseTransformPoint(point);
+            if(owner==lastSurfaceWeldOwner && (local-lastSurfaceWeldPoint).sqrMagnitude<.017f*.017f)return false;
+            var along=owner==lastSurfaceWeldOwner?(local-lastSurfaceWeldPoint).normalized:
+                owner.transform.InverseTransformDirection(direction).normalized;
+            nextSurfaceWeld=Time.unscaledTime+.095f;lastSurfaceWeldOwner=owner;lastSurfaceWeldPoint=local;
+            int index=surfaceWeldCursor++%surfaceWeldBeads.Length;
+            var bead=surfaceWeldBeads[index];
+            if(!bead){
+                bead=new GameObject("Surface weld bead");
+                surfaceWeldBeads[index]=bead;
+                bead.AddComponent<MeshFilter>().sharedMesh=WeldBeadMesh();
+                var renderer=bead.AddComponent<MeshRenderer>();
+                weldBead??=Shaded("Heat-darkened weld bead",new Color(.23f,.25f,.29f),.53f);
+                renderer.sharedMaterial=weldBead;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+            }
+            bead.transform.SetParent(owner.transform,false);
+            bead.transform.localPosition=local;
+            bead.transform.localRotation=Quaternion.FromToRotation(Vector3.right,along.sqrMagnitude>.01f?along:Vector3.right);
+            bead.transform.localScale=new Vector3(.025f,.009f,.009f);
+            return true;
+        }
         LineRenderer[] weldSparkLines;
         readonly Vector3[] weldSparkPositions=new Vector3[MaxWeldSparks],weldSparkVelocity=new Vector3[MaxWeldSparks];
         readonly float[] weldSparkBirth=new float[MaxWeldSparks];
@@ -167,6 +203,11 @@ namespace Freezer.Foundation
         {
             foreach(var pair in weldSeams)if(pair.Value)Destroy(pair.Value);
             weldSeams.Clear();
+            for(int i=0;i<surfaceWeldBeads.Length;i++){
+                if(surfaceWeldBeads[i])Destroy(surfaceWeldBeads[i]);
+                surfaceWeldBeads[i]=null;
+            }
+            surfaceWeldCursor=0;nextSurfaceWeld=0;lastSurfaceWeldOwner=null;
         }
     }
 }

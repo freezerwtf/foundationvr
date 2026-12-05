@@ -14,7 +14,7 @@ function equalProof(a, b) {
     /^[a-f0-9]{64}$/.test(a) && /^[a-f0-9]{64}$/.test(b) &&
     crypto.timingSafeEqual(Buffer.from(a,'hex'), Buffer.from(b,'hex'));
 }
-function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccount }) {
+function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccount, staffAccountIds }) {
   const profiles = new Map(), byProof = new Map(), byId = new Map(), holds = new Map();
   let migrated=false;
   if (file && fs.existsSync(file)) for (const data of JSON.parse(fs.readFileSync(file,'utf8'))) {
@@ -48,7 +48,13 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
     }
   }
   if (migrated) save();
+  // A private startup allowlist, never a field accepted from a player or saved as part of their editable profile.
+  const staffEntries=typeof staffAccountIds==='string' && staffAccountIds.length<=17000
+    ? staffAccountIds.trim().split(/[\s,]+/).filter(Boolean) : [];
+  const staff=staffEntries.length<=500 && staffEntries.every(id=>idPattern.test(id))
+    ? new Set(staffEntries.filter(id=>byId.has(id))) : new Set();
   const isOwner = data => Boolean(data?.isStudioOwner && equalProof(data.proof,ownerProof));
+  const isStaff = data => Boolean(data && !data.isStudioOwner && byId.get(data.accountId)===data && staff.has(data.accountId));
   function authenticate(key) {
     if (typeof key !== 'string' || !credentialPattern.test(key)) return null;
     const data = byProof.get(digest(key));
@@ -127,7 +133,7 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
     if (!data) return {};
     const ownerBadge=isOwner(data), time=clock();
     const plusBadgeUntil=data.plusBadgeOptIn?(ownerBadge?time+150_000:Math.min(time+150_000,paidPlusUntil(data))):0;
-    return {playerName:data.username,ownerBadge,plusBadgeUntil,shirt:data.shirt,pants:data.pants};
+    return {playerName:data.username,ownerBadge,staffBadge:isStaff(data),plusBadgeUntil,shirt:data.shirt,pants:data.pants};
   }
   function privateProfile(data) {
     const paidUntil=paidPlusUntil(data), now=clock(), owner=isOwner(data);
@@ -135,7 +141,7 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
       plusExpiresAt:owner?0:paidUntil,plusBadgeOptIn:data.plusBadgeOptIn,nextRenameAt:data.renamedAt?data.renamedAt+cooldown(data):0};
   }
   function workshopAccessMs(data) {
-    if (isOwner(data)) return 12_000;
+    if (isOwner(data) || isStaff(data)) return 12_000;
     return Math.max(0,Math.min(12_000,paidPlusUntil(data)-clock()));
   }
   return {claim,rename,authenticate,publicProfile,privateProfile,workshopAccessMs};

@@ -10,7 +10,7 @@ namespace Freezer.Foundation
         {
             public string type,code,resume,role,peer,payload,message,playerName,key,operation,accountId,worldId;
             public int version,generation,shirt,pants,workshopAccessMs;
-            public bool hostOnline,ownerBadge,ownOwnerBadge,verifiedPlus,plusBadgeOptIn;
+            public bool hostOnline,ownerBadge,ownOwnerBadge,verifiedPlus,plusBadgeOptIn,staffBadge;
             public long expiresAt,nextRenameAt,plusExpiresAt,plusBadgeUntil;
         }
         RelayWire relay;
@@ -103,7 +103,7 @@ namespace Freezer.Foundation
                     switch(msg.type){
                         case "created":
                             if(!relayHost || string.IsNullOrEmpty(msg.resume) || string.IsNullOrEmpty(msg.code))throw new InvalidDataException();
-                            relayToken=msg.resume;crewCode=msg.code;relayRetries=0;relayDeadline=0;RefreshCrewUI();break;
+                            relayToken=msg.resume;crewCode=msg.code;crewRelayUpgradeUntil=0;relayRetries=0;relayDeadline=0;RefreshCrewUI();break;
                         case "invite":
                             if(!relayHost || string.IsNullOrEmpty(msg.code))throw new InvalidDataException();
                             crewCode=msg.code;RefreshCrewUI();break;
@@ -123,7 +123,7 @@ namespace Freezer.Foundation
                         case "peer_left":
                             if(!relayHost)throw new InvalidDataException();
                             if(msg.peer!=relayPeer || msg.generation!=relayGeneration)break;
-                            DropPeerRack();DropPeerSaw();authenticated=false;hasPose=false;crewEditor=false;relayPeer="";selectedStock=null;remotePlayerName="";remoteOwnerBadge=false;
+                            DropPeerRack();DropPeerSaw();authenticated=false;hasPose=false;crewEditor=false;relayPeer="";selectedStock=null;remotePlayerName="";ClearRemoteCrewBadges();
                             DestroyPeerAvatar();RefreshCrewUI();break;
                         case "role_changed":
                             if(!relayHost || msg.peer!=relayPeer || (msg.role!="editor" && msg.role!="viewer"))throw new InvalidDataException();
@@ -163,7 +163,8 @@ namespace Freezer.Foundation
                             relayHostOnline=false;relayAwaitingSite=true;authenticated=false;ClearRemoteWorkshopMaterialAccess();hasPose=false;crewEditor=false;CancelGuestRack();CancelGuestSaw();StopMixerTransport();DestroyPeerAvatar();
                             Tell("Host disconnected. Your local site is preserved.");RefreshCrewUI();break;
                         case "error":relayError=msg.message??"Online request failed.";Tell(relayError);RefreshCrewUI();break;
-                        case "kicked":case "banned":case "ended":relayToken="";throw new IOException("Session ended by host");
+                        case "kicked":case "banned":case "ended":
+                            relayToken="";relayError="The host ended your session.";throw new IOException();
                         default:throw new InvalidDataException("Unknown relay event");
                     }
                 }
@@ -175,11 +176,14 @@ namespace Freezer.Foundation
                     if(visible)remoteLabel.rotation=Quaternion.LookRotation(remoteLabel.position-eyes.position);
                 }
             }catch(Exception e){
-                bool restore=!relayHost;if(string.IsNullOrEmpty(relayError))relayError="Online connection ended. "+e.Message;
+                bool restore=!relayHost, upgrade=RelayWire.IsVersionMismatch(e);
+                if(upgrade){NoteRelayVersionMismatch();relayError=RelayVersionHelp;}
+                else if(string.IsNullOrEmpty(relayError))relayError="Online connection ended. Your offline world is still available.";
                 CloseCrew(restore);
                 if(!restore && CrewProtocol>=2 && !atTitle && !workshopPracticeActive){
-                    crewAutoPending=true;relayRetries=Mathf.Min(3,relayRetries+1);crewAutoAt=CrewTime+15*relayRetries;
-                    if(relayRetries==1)Tell("Online connection lost. Your world can still be played offline.");
+                    crewAutoPending=true;relayRetries=Mathf.Min(3,relayRetries+1);
+                    crewAutoAt=Mathf.Max(CrewTime+15*relayRetries,crewRelayUpgradeUntil);
+                    if(relayRetries==1)Tell(upgrade?RelayVersionHelp:"Online connection lost. Your world can still be played offline.");
                 }else AlertMenu(relayError);
                 Debug.Log("[Foundation] Relay ended: "+e.GetType().Name);
             }

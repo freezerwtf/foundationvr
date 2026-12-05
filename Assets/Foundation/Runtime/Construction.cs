@@ -1104,27 +1104,37 @@ namespace Freezer.Foundation
         void UpdatePhysicalWeld(SiteObject tool,bool powered,float dt)
         {
             if(CrewGuest || !powered || !tool || !tool.IsTool || tool.Tool!=ToolKind.Welder ||
-               !tool.WorkingTip || joints.Count>=2000){ResetWeldContact();return;}
+               !tool.WorkingTip){ResetWeldContact();return;}
             var tip=tool.WorkingTip.position;
             if(!FinitePoint(tip) || !InSite(tip)){ResetWeldContact();return;}
             SiteObject first=null,second=null;
             Vector3 firstPoint=default,secondPoint=default;
-            float aDistance=.060f*.060f,bDistance=.068f*.068f;
+            const float arcReach=.041f;
+            float aDistance=arcReach*arcReach,bDistance=aDistance;
             foreach(var p in pieces){
                 if(!WeldableSteel(p))continue;
                 var collider=p.GetComponentInChildren<Collider>();if(!collider || !collider.enabled)continue;
                 var point=collider.ClosestPoint(tip);
                 float distance=(point-tip).sqrMagnitude;
-                if(distance<aDistance){
-                    if(first){second=first;secondPoint=firstPoint;bDistance=aDistance;}
-                    first=p;firstPoint=point;aDistance=distance;
-                }else if(distance<bDistance){second=p;secondPoint=point;bDistance=distance;}
+                if(distance<aDistance){first=p;firstPoint=point;aDistance=distance;}
             }
-            if(!first || !second || (firstPoint-secondPoint).sqrMagnitude>.025f*.025f ||
-               joints.Any(j=>(j.A==first.Id&&j.B==second.Id)||(j.A==second.Id&&j.B==first.Id))){
-                ResetWeldContact();return;
+            if(!first){ResetWeldContact();return;}
+            if(joints.Count<2000){
+                var firstCollider=first.GetComponentInChildren<Collider>();
+                foreach(var p in pieces){
+                    if(p==first || !WeldableSteel(p) || joints.Any(j=>SameFastenerPair(j,first,p)))continue;
+                    var collider=p.GetComponentInChildren<Collider>();if(!collider || !collider.enabled)continue;
+                    var point=collider.ClosestPoint(tip);
+                    float distance=(point-tip).sqrMagnitude;
+                    if(distance>=bDistance)continue;
+                    // The actual surfaces must meet at the torch, not just be somewhere within the arc radius.
+                    var contact=firstCollider.ClosestPoint(point);
+                    if(!WeldContactCanJoin(contact,point,tip,arcReach) || (contact-firstPoint).sqrMagnitude>.024f*.024f)continue;
+                    if((collider.ClosestPoint(contact)-contact).sqrMagnitude>WeldJoinGap*WeldJoinGap)continue;
+                    second=p;secondPoint=(contact+point)*.5f;bDistance=distance;
+                }
             }
-            var seam=(firstPoint+secondPoint)*.5f;
+            var seam=second?secondPoint:firstPoint;
             bool same=(first==weldA && second==weldB)||(first==weldB && second==weldA);
             weldContactSeconds=AccumulateWeldContact(weldContactSeconds,dt,same,true);weldA=first;weldB=second;
             if(!weldContactGlow){
@@ -1135,6 +1145,11 @@ namespace Freezer.Foundation
             }
             weldContactGlow.transform.position=seam;weldContactGlow.SetActive(true);
             UpdateWeldArc(seam,tool.transform.up);
+            if(!second){
+                if(weldContactSeconds>=.085f && DrawSurfaceWeldBead(first,seam,tool.transform.forward))
+                    RecordWorkshopPractice("weld");
+                return;
+            }
             if(weldContactSeconds<.72f)return;
             Link(first,second);DrawWeldSeam(first,second,seam);
             ResetWeldContact();Feedback(.44f);Tell("Steel joined.");RecordWorkshopPractice("weld");

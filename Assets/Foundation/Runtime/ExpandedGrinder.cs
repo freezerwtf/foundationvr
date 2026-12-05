@@ -8,9 +8,15 @@ namespace Freezer.Foundation
         readonly Collider[] grinderContactHits=new Collider[28];
         SiteObject grinderWorkpiece;
         Vector3 grinderLast,grinderSurfaceLocal;
-        float grinderContactSeconds,grinderNextSpark;
+        float grinderContactSeconds,grinderNextSpark,grinderNextFeedback;
         ParticleSystem grinderSparks;
-        Material grinderDiscMaterial;
+        Material grinderDiscMaterial,grinderScuffMaterial;
+        Mesh grinderScuffMesh;
+        readonly GameObject[] grinderScuffs=new GameObject[96];
+        SiteObject grinderScuffOwner;
+        Vector3 grinderLastScuff;
+        int grinderScuffIndex;
+        float grinderNextScuff;
         static bool ValidCutSheetSteel(PieceData p)=>p.WasCut && p.Size.x>=.089f && p.Size.x<3.001f &&
             Mathf.Abs(p.Size.y-SheetSteelThickness)<.001f && p.Size.z>=.449f && p.Size.z<=1.501f;
         static bool GrindableWorkshopStock(StockKind stock)=>stock==StockKind.Steel || stock==StockKind.SheetSteel || stock==StockKind.MetalPipe;
@@ -52,24 +58,31 @@ namespace Freezer.Foundation
             SiteObject piece=null;Vector3 surface=default;float nearest=.1f;
             for(int i=0;i<count;i++){
                 var collider=grinderContactHits[i];var item=collider.GetComponentInParent<SiteObject>();
-                if(!item || item==held || item==leftHeld || item.IsTool || !GrindableWorkshopStock(item.Stock) ||
-                    !pieces.Contains(item) || HasWorkshopHinge(item) || joints.Any(j=>j.A==item.Id || j.B==item.Id) ||
-                    placedNails.Values.Any(n=>n.Board==item || n.Backing==item))continue;
-                var p=collider.ClosestPoint(position);var local=item.transform.InverseTransformPoint(p);
-                if(Mathf.Abs(local.x)>item.Extents.x*.5f-.10f)continue;
-                if(Mathf.Abs(Vector3.Dot(item.transform.right,disc.up))<.55f)continue;
+                if(!item || item.IsTool || !GrindableWorkshopStock(item.Stock) || !pieces.Contains(item))continue;
+                var p=collider.ClosestPoint(position);
                 float distance=Vector3.Distance(position,p);
                 float depth=Mathf.Abs(Vector3.Dot(p-position,disc.up));
                 if(depth>.029f || distance>.061f || distance>nearest)continue;
                 nearest=distance;surface=p;piece=item;
             }
             if(!piece){grinderWorkpiece=null;grinderContactSeconds=0;return;}
+            if(Time.unscaledTime>=grinderNextSpark){grinderNextSpark=Time.unscaledTime+.075f;EmitExpandedGrinderSparks(surface,disc.forward);}
+            if(Time.unscaledTime>=grinderNextFeedback){
+                grinderNextFeedback=Time.unscaledTime+.23f;Feedback(.12f);RecordWorkshopPractice("grinder");
+            }
             var surfaceLocal=piece.transform.InverseTransformPoint(surface);
+            AddGrinderScuff(piece,surface,position-surface,disc.forward);
+            // Surface grinding works in any orientation; stock splitting requires a transverse, safe cut.
+            if(piece==held || piece==leftHeld || Mathf.Abs(surfaceLocal.x)>piece.Extents.x*.5f-.09f ||
+               Mathf.Abs(Vector3.Dot(piece.transform.right,disc.up))<.55f ||
+               HasWorkshopHinge(piece) || joints.Any(j=>j.A==piece.Id || j.B==piece.Id) ||
+               placedNails.Values.Any(n=>n.Board==piece || n.Backing==piece)){
+                grinderWorkpiece=null;grinderContactSeconds=0;return;
+            }
             if(grinderWorkpiece!=piece || Mathf.Abs(grinderSurfaceLocal.x-surfaceLocal.x)>.035f || (grinderLast-position).sqrMagnitude>.16f*.16f){
                 grinderWorkpiece=piece;grinderContactSeconds=0;grinderSurfaceLocal=surfaceLocal;
             }
             grinderLast=position;grinderContactSeconds+=Mathf.Min(dt,.04f);
-            if(Time.unscaledTime>=grinderNextSpark){grinderNextSpark=Time.unscaledTime+.075f;EmitExpandedGrinderSparks(surface,disc.forward);}
             if(grinderContactSeconds<Mathf.Lerp(.34f,.84f,Mathf.Clamp01(piece.Extents.y/.08f)))return;
             grinderWorkpiece=null;grinderContactSeconds=0;
             if(pieces.Count>=400){Tell("Clear a space before cutting more stock.");return;}
@@ -86,6 +99,51 @@ namespace Freezer.Foundation
             second.Body.AddForce(orientation*Vector3.right*.05f,ForceMode.Impulse);
             EmitExpandedGrinderSparks(surface,disc.forward);Feedback(.24f);Tell("Metal cut.");RecordWorkshopPractice("grinder");
         }
+        void AddGrinderScuff(SiteObject piece,Vector3 surface,Vector3 outward,Vector3 preferred)
+        {
+            // ClosestPoint can equal the query position inside a collider. Wait for a real exterior sample.
+            float now=Time.unscaledTime;
+            if(now<grinderNextScuff || outward.sqrMagnitude<.000001f)return;
+            var local=piece.transform.InverseTransformPoint(surface);
+            var normal=outward.normalized;
+            bool same=piece==grinderScuffOwner;
+            var advance=local-grinderLastScuff;
+            if(same && advance.sqrMagnitude<.012f*.012f)return;
+            var along=Vector3.ProjectOnPlane(same && advance.sqrMagnitude<.10f*.10f?
+                piece.transform.TransformDirection(advance):preferred,normal).normalized;
+            if(along.sqrMagnitude<.1f)along=Vector3.Cross(normal,Mathf.Abs(normal.y)>.9f?Vector3.right:Vector3.up).normalized;
+            grinderScuffOwner=piece;grinderLastScuff=local;grinderNextScuff=now+.105f;
+            grinderScuffMaterial??=Shaded("Freshly abraded bright steel",new Color(.54f,.57f,.62f),.15f);
+            if(!grinderScuffMesh){
+                grinderScuffMesh=new Mesh{name="Tapered abrasive scratch"};
+                grinderScuffMesh.vertices=new[]{
+                    new Vector3(-.013f,0,0),new Vector3(-.004f,-.0014f,0),new Vector3(.008f,-.0011f,0),
+                    new Vector3(.013f,0,0),new Vector3(.006f,.0014f,0),new Vector3(-.009f,.0012f,0)};
+                grinderScuffMesh.triangles=new[]{0,1,2,0,2,3,0,3,4,0,4,5};
+                grinderScuffMesh.RecalculateNormals();
+            }
+            int index=grinderScuffIndex++%grinderScuffs.Length;
+            var stripe=grinderScuffs[index];
+            if(!stripe){
+                stripe=new GameObject("Grinder scuff");grinderScuffs[index]=stripe;
+                stripe.AddComponent<MeshFilter>().sharedMesh=grinderScuffMesh;
+                var renderer=stripe.AddComponent<MeshRenderer>();renderer.sharedMaterial=grinderScuffMaterial;
+                renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows=false;
+            }
+            stripe.transform.SetParent(piece.transform,false);
+            stripe.transform.SetPositionAndRotation(surface+normal*.0015f,Quaternion.LookRotation(normal,Vector3.Cross(normal,along)));
+        }
+
+        void ClearGrinderScuffs()
+        {
+            for(int i=0;i<grinderScuffs.Length;i++){
+                if(grinderScuffs[i])Destroy(grinderScuffs[i]);
+                grinderScuffs[i]=null;
+            }
+            grinderScuffOwner=null;grinderScuffIndex=0;grinderNextScuff=0;
+        }
+
         void EmitExpandedGrinderSparks(Vector3 at,Vector3 direction)
         {
             if(!grinderSparks){

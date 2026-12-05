@@ -121,7 +121,7 @@ namespace Freezer.Foundation
                 if(relayHost && RelaySend(new RelayMessage{type="end"}))relay.Finish();else relay.Dispose();
                 relay=null;
             }
-            relayHost=false;relayReady=false;relayPeer=""; remotePlayerName="";remoteOwnerBadge=false;
+            relayHost=false;relayReady=false;relayPeer=""; remotePlayerName="";ClearRemoteCrewBadges();
             DropPeer();listener?.Stop();listener=null;connecting?.Close();connecting=null;connection=null;
             crewCode="";permits.Clear();seenRackRequests.Clear();seenSawRequests.Clear();pendingSawRevoke="";pendingRackRevoke="";roleDirty=false;
             var snapshot=ownSite;ownSite=null;

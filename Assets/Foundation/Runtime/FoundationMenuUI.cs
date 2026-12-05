@@ -171,6 +171,7 @@ namespace Freezer.Foundation
             }
             workMenu.localScale=Vector3.one*MenuScale*(distance/ordinaryDistance);
             workMenu.SetPositionAndRotation(eyeCenter + toward * distance,Quaternion.LookRotation(aim,Vector3.up));
+            if(atTitle)OrientStationaryTitleBackdrop(aim);
             Physics.SyncTransforms();
         }
 
