@@ -21,19 +21,23 @@ namespace Freezer.Foundation
             if(atTitle || CrewGuest || Time.unscaledTime>deleteExpansionDeadline){
                 deletingExpansionItem=false;deleteExpansionTarget=null;return false;
             }
+            bool removableTool=target && target.IsTool && target.PaletteManaged && target!=held && target!=leftHeld && target!=peerSaw && !ToolInExpandedBelt(target);
             bool removable=target && !target.IsTool && target!=held && target!=leftHeld &&
                 target!=peerRackItem && pieces.Contains(target) && target.Stock!=StockKind.GravelPatch &&
                 target.Stock!=StockKind.Concrete && target.Stock!=StockKind.SurveyStake &&
+                WheelbarrowSoilForSave(target)<=SoilNoiseEpsilon && WheelbarrowGravelForSave(target)==0 && WorkshopMachineSoilForSave(target)<=SoilNoiseEpsilon &&
                 !joints.Any(j=>j.A==target.Id || j.B==target.Id) &&
                 !placedNails.Values.Any(n=>n.Nail==target || n.Board==target || n.Backing==target) &&
                 !HasWorkshopHinge(target);
-            if(!removable){deleteExpansionTarget=null;Tell("Only loose placed items can be removed.");return true;}
+            if(!removable && !removableTool){deleteExpansionTarget=null;Tell("Only loose placed items can be removed.");return true;}
             if(target!=deleteExpansionTarget){
                 deleteExpansionTarget=target;deleteExpansionDeadline=Time.unscaledTime+6f;
                 Tell("Pull the trigger again on the same item to remove it.");return true;
             }
-            deleteExpansionTarget=null;deletingExpansionItem=false;pieces.Remove(target);
-            target.gameObject.SetActive(false);Destroy(target.gameObject);crewRevision++;
+            deleteExpansionTarget=null;deletingExpansionItem=false;
+            target.gameObject.SetActive(false);
+            if(removableTool){target.PaintCharge=0;}else{pieces.Remove(target);Destroy(target.gameObject);}
+            crewRevision++;
             Feedback(.19f);Tell("Placed item removed.");return true;
         }
 

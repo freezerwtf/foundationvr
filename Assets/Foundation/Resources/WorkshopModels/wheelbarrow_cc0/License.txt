@@ -1,0 +1,6 @@
+Generic site wheelbarrow, 6 cu ft by CadCraft, version 2.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+https://getcadcraft.com/library/item/generic-site-wheelbarrow-6-cu-ft
+https://getcadcraft.com/library/file/12342/item.json?dl=1
+Source cache SHA-256 1e82754d6fdf4fd72545e13c62657196d036cefbca444805e4d3f0d20f6ee462
+Reoriented and split into physical visual groups for rolling wheel and materials.

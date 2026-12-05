@@ -101,6 +101,13 @@ function endRoom(room) {
     return ++entry.total<=max && attempts.size<=10000;
   }
   const bugReportHandler = createBugReportHandler();
+  const plusWorkshopStock=stock=>Number.isInteger(stock) && stock>=32 && stock<=34;
+  function activeWorkshopAccessMs(room) {
+    if (room?.protocol!==PROFILE_VERSION) return 0;
+    const host=room.members.get(room.owner);
+    if (host?.socket?.readyState!==WebSocket.OPEN) return 0;
+    return profiles.workshopAccessMs(host.profile);
+  }
   const server = http.createServer((req, res) => {
     if (bugReportHandler(req,res)) return;
     if (req.method==='GET' && req.url==='/healthz') {
@@ -184,7 +191,7 @@ function endRoom(room) {
             if ([...room.members.values()].some(m => m.role !== 'admin' && m.socket)) return socket.close(1008, 'Room full');
             const secret = token(); member = { id: digest(secret), role: 'viewer', socket, expires: 0, generation: 1, profile };
             room.members.set(member.id, member);
-            send(socket, { type: 'joined', resume: secret, role: member.role, generation: room.members.get(room.owner).generation, ...profiles.publicProfile(room.members.get(room.owner).profile), ownOwnerBadge:profiles.publicProfile(member.profile).ownerBadge===true });
+            send(socket, { type: 'joined', resume: secret, role: member.role, generation: room.members.get(room.owner).generation, workshopAccessMs:activeWorkshopAccessMs(room), ...profiles.publicProfile(room.members.get(room.owner).profile), ownOwnerBadge:profiles.publicProfile(member.profile).ownerBadge===true });
             send(room.members.get(room.owner).socket, { type: 'peer_joined', peer: member.id, role: member.role, generation: member.generation, ...profiles.publicProfile(member.profile) });
           } else if (msg.type === 'resume') {
             if (typeof msg.resume !== 'string' || msg.resume.length > 64) return socket.close(1008, 'Invalid session');
@@ -195,12 +202,12 @@ function endRoom(room) {
             if (member.profile && (protocol!==PROFILE_VERSION || profiles.authenticate(msg.key)?.accountId!==member.profile.accountId))
               return socket.close(1008,'Session unavailable');
             member.socket = socket; member.expires = 0; member.generation++; room.expires = 0;
-            send(socket, { type: 'resumed', role: member.role, generation: room.members.get(room.owner).generation, hostOnline: !!room.members.get(room.owner).socket, ...profiles.publicProfile(room.members.get(room.owner).profile), ownOwnerBadge:profiles.publicProfile(member.profile).ownerBadge===true });
+            send(socket, { type: 'resumed', role: member.role, generation: room.members.get(room.owner).generation, hostOnline: !!room.members.get(room.owner).socket, workshopAccessMs:activeWorkshopAccessMs(room), ...profiles.publicProfile(room.members.get(room.owner).profile), ownOwnerBadge:profiles.publicProfile(member.profile).ownerBadge===true });
             if (member.role === 'admin') {
               send(socket,visibleInvite(room,protocol));
               for (const guest of room.members.values()) if (guest.role !== 'admin' && guest.socket) {
                 send(socket, { type: 'peer_joined', peer: guest.id, role: guest.role, generation: guest.generation, ...profiles.publicProfile(guest.profile) });
-                send(guest.socket, { type: 'host_reconnected', generation: member.generation });
+                send(guest.socket, { type: 'host_reconnected', generation: member.generation, workshopAccessMs:activeWorkshopAccessMs(room) });
               }
             }
             else send(room.members.get(room.owner)?.socket, { type: 'peer_joined', peer: member.id, role: member.role, generation: member.generation, ...profiles.publicProfile(member.profile) });
@@ -236,13 +243,16 @@ function endRoom(room) {
         if (member.role === 'admin' && payload.kind !== 'site' && raw.length > 8192) return socket.close(1009, 'Message too large');
         if (member.role === 'admin') {
           if (!['site','move','pose','reply','role','mixerStop','rackGrant','rackRevoke','sawGrant','sawRevoke'].includes(payload.kind)) return error(socket, 'Host message rejected');
-          for (const peer of room.members.values()) if (peer.role !== 'admin') send(peer.socket, { type: 'game', generation: member.generation, payload: msg.payload, ...profiles.publicProfile(member.profile) });
+          for (const peer of room.members.values()) if (peer.role !== 'admin') send(peer.socket, { type: 'game', generation: member.generation, payload: msg.payload, workshopAccessMs:activeWorkshopAccessMs(room), ...profiles.publicProfile(member.profile) });
         } else {
           if (!['pose','edit','mixer','roll'].includes(payload.kind)) return error(socket, 'Guest message rejected');
           if (payload.kind !== 'pose' && member.role !== 'editor') return error(socket, 'Viewer access');
           const owner = room.members.get(room.owner)?.socket;
           if (!owner || owner.readyState !== WebSocket.OPEN) return error(socket, 'Host disconnected');
-          send(owner, { type: 'game', peer: member.id, generation: member.generation, payload: msg.payload, ...profiles.publicProfile(member.profile) });
+          const workshopAccessMs=activeWorkshopAccessMs(room);
+          if (payload.kind==='edit' && payload.tool==='materialPlace' && plusWorkshopStock(payload.stock) && workshopAccessMs===0)
+            return error(socket,'This workshop no longer shares Plus materials.');
+          send(owner, { type: 'game', peer: member.id, generation: member.generation, payload: msg.payload, workshopAccessMs, ...profiles.publicProfile(member.profile) });
         }
       } catch { socket.close(1008, 'Malformed message'); }
     });

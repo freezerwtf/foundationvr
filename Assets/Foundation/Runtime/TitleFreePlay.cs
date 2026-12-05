@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -87,34 +88,39 @@ namespace Freezer.Foundation
         }
 
         int spawnCategory;
-        static readonly string[] SpawnGroups={"Wood","Metal","Bricks","Drywall","Tools","Props","Other"};
-        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,9,21},new[]{5,7,11}};
+        const int PlusWorkshopCategory=7, VehicleCategory=8;
+        static readonly string[] SpawnGroups={"Wood","Metal","Bricks & blocks","Drywall","Tools","Props","Other","Plus stock","Vehicles"};
+        static readonly int[][] SpawnGroupItems={new[]{0,12,13,16,26},new[]{1,10,14,18,20,22},new[]{2,17,19},new[]{3,15},new int[0],new[]{8,9,21,WheelbarrowMaterialId},new[]{5,7,11},new[]{32,33,34},new[]{24,25}};
         void SelectSpawnCategory(int category)
         {
+            if(category==PlusWorkshopCategory && !HasThisWorkshopMaterialAccess)return;
             spawnCategory=category;showSpawnTools=category==4;
-            spawnSelected=false;ClearSpawnGhost();DrawMenuPage();
+            materialQuantity=1;spawnSelected=false;ClearSpawnGhost();DrawMenuPage();
         }
         void DrawMaterials()
         {
             Fill(menuPage,"Spawn border",0,0,800,438,new Color32(91,138,153,245));
             Fill(menuPage,"Spawn panel",2,2,796,434,UiInk);
-            Fill(menuPage,"Category rail",12,60,206,361,new Color32(27,30,31,255));
+            Fill(menuPage,"Category rail",12,60,206,361,new Color32(24,31,42,255));
+            Fill(menuPage,"Catalogue divider",223,65,1,349,new Color32(81,113,140,180));
             Label(menuPage,"Spawn heading","Spawn Items",20,9,545,46,30,UiCream,FontStyle.Bold);
             UiButton(menuPage,"CLOSE",681,13,98,36,CloseSpawnPalette,display:"Close");
             if(DrawFoundationPlusQuickDrawer())return;
+            int tabRow=0;
             for(int category=0;category<SpawnGroups.Length;category++){
-                if(CrewGuest && (category==4 || !SpawnGroupItems[category].Any(i=>CrewMaterialAllowed(i,0))))continue;
+                if(category==PlusWorkshopCategory && !HasThisWorkshopMaterialAccess)continue;
+                if(category==VehicleCategory && !SpawnGroupItems[category].Any(i=>SpawnOptionCount(i)>0))continue;
+                if(CrewGuest && category!=4 && !SpawnGroupItems[category].Any(i=>CrewMaterialAllowed(i,0)))continue;
                 int selected=category;
-                UiButton(menuPage,category==4?"TOOLS":"CATEGORY "+category,20,65+category*43,190,38,
-                    ()=>SelectSpawnCategory(selected),spawnCategory==category,display:SpawnGroups[category]);
+                SpawnRailTab(category==4?"TOOLS":"CATEGORY "+category,69+tabRow++*37,SpawnGroups[category],spawnCategory==category,()=>SelectSpawnCategory(selected));
             }
             Label(menuPage,"Category",SpawnGroups[spawnCategory],239,57,520,40,24,UiCream,FontStyle.Bold);
             if(showSpawnTools){
                 int slot=0;
                 foreach(var kind in PaletteToolKinds){
-                    if(CrewGuest || !tools.Any(t=>t && t.PaletteManaged && t.Tool==kind))continue;
+                    if(!PaletteToolAt(kind,0))continue;
                     var selected=kind;int x=238+(slot%4)*136,y=102+(slot/4)*52;slot++;
-                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind==ToolKind.BrickTrowel?"Brick trowel":kind==ToolKind.MeasuringTape?"Measuring tape":kind==ToolKind.AngleGrinder?"Angle grinder":kind==ToolKind.PlasteringFloat?"Plastering float":kind.ToString();
+                    string label=kind==ToolKind.UtilityKnife?"Utility knife":kind==ToolKind.HandSaw?"Hand saw":kind==ToolKind.Welder?"Welding torch":kind==ToolKind.BrickTrowel?"Brick trowel":kind==ToolKind.MeasuringTape?"Measuring tape":kind==ToolKind.AngleGrinder?"Angle grinder":kind==ToolKind.PlasteringFloat?"Plastering float":kind==ToolKind.SpiritLevel?"Spirit level":kind.ToString();
                     string id=kind==ToolKind.UtilityKnife?"TOOL UTILITY KNIFE":"TOOL "+kind.ToString().ToUpperInvariant();
                     UiButton(menuPage,id,x,y,129,46,()=>{SelectSpawnTool(selected);DrawMenuPage();},spawnSelected && spawnGhostIsTool && spawnGhostTool==kind,display:label);
                 }
@@ -122,27 +128,53 @@ namespace Freezer.Foundation
                 int card=0;
                 foreach(int kind in SpawnGroupItems[spawnCategory]){
                     if(CrewGuest && !CrewMaterialAllowed(kind,0))continue;
-                    if(!ResolveSpawnSelection(kind,0,out _,out _))continue;
+                    if(!CanUseWorkshopStock(kind) || !ResolveSpawnSelection(kind,0,out _,out _))continue;
                     int selected=kind;
                     UiButton(menuPage,"MATERIAL "+kind,238+(card%3)*181,102+(card++/3)*66,169,59,
                         ()=>{SelectSpawnMaterial(selected,0);DrawMenuPage();},spawnSelected && materialKind==kind,display:ExpandedSpawnLabel(kind));
                 }
-                if(spawnSelected && ExpandedSpawnOptions(materialKind) is {Length:>0} options){
-                    Label(menuPage,"Options title",materialKind==11?"Colour":"Size",239,231,520,32,20,UiCream,FontStyle.Bold);
-                    for(int i=0;i<options.Length;i++){
-                        int variant=i;
-                        if(CrewGuest && !CrewMaterialAllowed(materialKind,variant))continue;
-                        UiButton(menuPage,"LENGTH "+i,238+(i%4)*136,270+(i/4)*37,129,33,()=>{SelectSpawnMaterial(materialKind,variant);DrawMenuPage();},
-                            materialVariant==i,display:options[i]);
-                    }
-                }
+                if(spawnSelected)DrawPlacementSelectors();
             }
+            if(spawnCategory==PlusWorkshopCategory && CrewGuest && !spawnSelected)
+                Label(menuPage,"Shared stock help","Your host shares these materials in this world.",238,230,540,65,18,UiMute);
             if(spawnCategory==3 && !spawnSelected)Label(menuPage,"Plaster help","Load the plastering float, then stroke the broad face of the board.",238,233,540,68,18,UiMute);
-            Label(menuPage,"Placement hint",spawnSelected?"Aim the ray and press trigger to place.":"Select an item to preview it.",238,354,540,40,18,UiCream);
-            Label(menuPage,"Cancel hint","Close with A or the Close button.",238,396,540,31,16,UiMute);
+            Label(menuPage,"Placement hint",spawnSelected?"Aim the beam and press trigger to place.":"Select an item to preview it.",238,366,540,39,18,UiCream);
+            Label(menuPage,"Cancel hint","Close with A or the Close button.",238,405,540,27,16,UiMute);
+        }
+        void SpawnRailTab(string id,int y,string label,bool selected,Action activate)
+        {
+            const int width=190,height=32;
+            var frame=UiRect(menuPage,id,20,y,width,height);
+            Color tint=selected?new Color32(27,100,156,255):new Color32(32,42,55,255);
+            Color hover=selected?new Color32(43,129,186,255):new Color32(56,79,101,255);
+            Fill(frame,"Tab outline",0,0,width,height,selected?new Color32(83,193,246,255):UiLine);
+            var plate=Fill(frame,"Tab plate",1,1,width-2,height-2,tint);
+            Fill(frame,"Tab indicator",1,1,selected?4:2,height-2,selected?new Color32(112,219,255,255):new Color32(87,109,130,255));
+            Label(frame,"Tab title",label,12,0,width-18,height,17,UiCream,FontStyle.Bold);
+            RegisterUiButton(frame,id,width,height,activate,plate,tint,hover,true);
+        }
+        void DrawPlacementSelectors()
+        {
+            Fill(menuPage,"Placement rule",238,298,531,1,UiLine);
+            var options=ExpandedSpawnOptions(materialKind);
+            Label(menuPage,"Options title",materialKind==11?"Colour":materialKind is 0 or 1 or 12 or 13 or 14 or 20 or 21?"Length":"Size",239,301,225,21,15,UiMute,FontStyle.Bold);
+            Label(menuPage,"Quantity title","Quantity",548,301,221,21,15,UiMute,FontStyle.Bold);
+            int variant=Mathf.Clamp(materialVariant,0,Mathf.Max(0,options.Length-1));
+            if(variant>0)UiButton(menuPage,"SIZE MINUS",238,324,42,39,()=>{SelectSpawnMaterial(materialKind,variant-1);DrawMenuPage();},display:"-");
+            Label(menuPage,"Selected size",options.Length>0?options[variant]:"Standard",282,324,197,39,17,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
+            if(variant+1<options.Length)UiButton(menuPage,"SIZE PLUS",481,324,42,39,()=>{SelectSpawnMaterial(materialKind,variant+1);DrawMenuPage();},display:"+");
+            if(materialQuantity>1)UiButton(menuPage,"QUANTITY MINUS",548,324,42,39,()=>ChangePlacementQuantity(-1),display:"-");
+            Label(menuPage,"Selected quantity",materialQuantity.ToString(),592,324,126,39,20,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
+            if(materialQuantity<PaletteBatchLimit(spawnGhostStock))UiButton(menuPage,"QUANTITY PLUS",720,324,42,39,()=>ChangePlacementQuantity(1),display:"+");
+        }
+        void ChangePlacementQuantity(int delta)
+        {
+            materialQuantity=Mathf.Clamp(materialQuantity+delta,1,PaletteBatchLimit(spawnGhostStock));
+            SelectSpawnMaterial(materialKind,materialVariant);DrawMenuPage();
         }
         void ReturnToTitle()
         {
+            ExitWorkshopVehicle();
             if(CrewGuest)CloseCrew(true);
             workshopPracticeActive=false;
             ClearWorldAutosave();

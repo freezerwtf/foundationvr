@@ -11,7 +11,30 @@ namespace Freezer.Foundation
 
     public sealed partial class FoundationWorld
     {
+        // Unity terrain has a finite physical heightfield. Legacy soil amounts are
+        // expressed in the previous 4 m vertical range, independent of terrain depth.
+        const float DigTerrainBaseY=-8f,DigTerrainHeight=16f,LegacySoilRange=4f;
         const int MaxEarthworkRecords=20000;
+        float SoilScale=>LegacySoilRange/soil.size.y;
+        Collider earthworkSlab;
+        bool foundEarthworkSlab;
+
+        bool EarthworkExposed(Vector3 point)
+        {
+            if(!foundEarthworkSlab){
+                foundEarthworkSlab=true;
+                var floor=GameObject.Find("Concrete slab");
+                if(floor)earthworkSlab=floor.GetComponent<Collider>();
+            }
+            if(FootingOccupies(point,0))return false;
+            if(!earthworkSlab || !earthworkSlab.enabled || !earthworkSlab.gameObject.activeInHierarchy)return true;
+            var slab=earthworkSlab.bounds;
+            return point.x<slab.min.x || point.x>slab.max.x || point.z<slab.min.z || point.z>slab.max.z;
+        }
+
+        static bool SavedTerrainPoint(Vector3 point)=>
+            float.IsFinite(point.x) && float.IsFinite(point.y) && float.IsFinite(point.z) &&
+            Mathf.Abs(point.x)<=40 && point.z>=-38 && point.z<=42;
         const float SoilNoiseEpsilon=.000001f;
         const int ShovelCapacity=2;
         const float MaxSingleScoop=.48f;
@@ -107,7 +130,7 @@ namespace Freezer.Foundation
             // a slanted blade between two Quest frames even though the blade crossed its shoulder.
             for(int i=0;i<5;i++){
                 var p=Vector3.Lerp(edge,prior,i*.16f);
-                if(!SoilCoordinates(p,out _,out _) || !OutdoorDigCentre(p))continue;
+                if(!SoilCoordinates(p,out _,out _) || !EarthworkExposed(p))continue;
                 float height=SoilElevation(p);
                 float slack=height>EarthGrade+LooseMoundHeight?MoundReach:.028f;
                 if(p.y-height>slack || p.y-height<-.24f)continue;
@@ -118,15 +141,17 @@ namespace Freezer.Foundation
 
         bool FindShovelDumpTarget(Vector3 scoop,SiteObject shovel,out Vector3 target)
         {
-            if(!SoilSurface(scoop,scoop.y+.09f,4f,shovel,out target,true) || !OutdoorDigCentre(target))return false;
+            float from=scoop.y+.09f;
+            float dropRange=Mathf.Max(.32f,from-groundOrigin.y+.08f);
+            if(!SoilSurface(scoop,from,dropRange,shovel,out target,true) || !EarthworkExposed(target))return false;
             if(target.y<EarthGrade-.025f)return true;
             // A user aiming at the reachable inner lip wants the hole instead of a new ridge.
             float best=EarthGrade-.035f;
             var lip=target;
             foreach(var offset in ShovelProbes){
                 var p=lip+new Vector3(offset.x,0,offset.y)*.27f;
-                if(!SoilCoordinates(p,out _,out _) || !OutdoorDigCentre(p) || SoilElevation(p)>=best)continue;
-                if(!SoilSurface(p,scoop.y+.09f,4f,shovel,out var nearby,true) || nearby.y>=best)continue;
+                if(!SoilCoordinates(p,out _,out _) || !EarthworkExposed(p) || SoilElevation(p)>=best)continue;
+                if(!SoilSurface(p,from,dropRange,shovel,out var nearby,true) || nearby.y>=best)continue;
                 best=nearby.y;target=nearby;
             }
             return true;
@@ -150,6 +175,7 @@ namespace Freezer.Foundation
                 // optional; a release-height latch keeps the dirt from spilling at pickup.
                 if(clearance>=.19f && faceUp>=-.15f)soilDumpArmed=true;
                 if(soilDumpArmed && faceUp<=-.31f){
+                    if(TryLoadWheelbarrow(scoop,shovel))return true;
                     if(Time.unscaledTime<nextBladeDig || !FindShovelDumpTarget(scoop,shovel,out var target))return false;
                     return DumpShovelAt(target,shovel);
                 }
@@ -241,8 +267,9 @@ namespace Freezer.Foundation
         bool ExcavateAmount(Vector3 hit,bool record,bool replay,out float amount,bool legacy=false,int savedMask=FullSoilBrush,bool smallReplay=false)
         {
             amount=0;
-            if(!SoilCoordinates(hit,out var x,out var z) || !OutdoorDigCentre(hit) || digs.Count>=MaxEarthworkRecords)return false;
-            if(!replay && FootingOccupies(hit,.16f))return false;
+                        if(!SoilCoordinates(hit,out var x,out var z) || digs.Count>=MaxEarthworkRecords ||
+               (replay?savedMask==FullSoilBrush && !OutdoorDigCentre(hit):!EarthworkExposed(hit)))return false;
+
             DigRectangle? marked=null;
             if(!replay){
                 var zones=ActiveDigRectangles();
@@ -255,18 +282,22 @@ namespace Freezer.Foundation
             int width=Math.Min(max,x+2)-x0+1, depth=Math.Min(max,z+2)-z0+1;
             if(legacy && (width!=5 || depth!=5))return false;
             var h=soil.GetHeights(x0,z0,width,depth);
-            float sx=soil.size.x/max,sz=soil.size.z/max;
+            float sx=soil.size.x/max,sz=soil.size.z/max,scale=SoilScale;
             for(int i=0;i<depth;i++)for(int j=0;j<width;j++){
                 int dx=x0+j-x,dz=z0+i-z;
-                if(!legacy && !OutdoorDigCentre(groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz)))continue;
+                var sample=groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz);
+                if(replay?(!legacy && savedMask==FullSoilBrush && !OutdoorDigCentre(sample)):!EarthworkExposed(sample))continue;
                 int bit=1<<((dz+2)*5+dx+2);
                 if((savedMask&bit)==0 || (marked.HasValue &&
-                    !marked.Value.Contains(groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz))))continue;
+                    !marked.Value.Contains(sample)))continue;
                 float weight=Mathf.Clamp01(1-Mathf.Sqrt(dx*dx+dz*dz)/(small?1.65f:2.25f));
                 if(weight<=0)continue;
                 actualMask|=bit;
-                float lowered=Mathf.Max(legacy?.08f:0,h[i,j]-(small?.014f:.045f)*weight);
-                amount+=h[i,j]-lowered;h[i,j]=lowered;
+                // Preserve the floor used by pre-heightfield saves when replaying them;
+                // all live cuts use the physical terrain base, not an artificial floor.
+                float lowered=CutHeight(h[i,j],weight,small,legacy,scale);
+
+                amount+=(h[i,j]-lowered)/scale;h[i,j]=lowered;
             }
             if(amount<=SoilNoiseEpsilon && !replay){
                 if(marked.HasValue && actualMask==0)Tell("Aim nearer the centre of the marked patch.");
@@ -277,7 +308,7 @@ namespace Freezer.Foundation
                 if(!replay)OnLocalGroundChanged(hit,false);
             }
             if(record){
-                if(replay?savedMask!=FullSoilBrush:marked.HasValue && actualMask!=0)
+                if(replay?savedMask!=FullSoilBrush:actualMask!=0)
                     surveyCuts.Add(new SurveyCutData{Index=digs.Count,SampleMask=replay?savedMask:actualMask});
                 if(small && smallSoilScoopsFrom<0)smallSoilScoopsFrom=digs.Count;
                 digs.Add(hit);
@@ -286,37 +317,46 @@ namespace Freezer.Foundation
             return true;
         }
 
-        float DepositSoil(Vector3 hit,float amount,bool record)
+        static float CutHeight(float before,float weight,bool small,bool historical,float scale)
+        {
+            float minimum=historical?.5f-(.5f-.08f)*scale:0;
+            return Mathf.Max(minimum,before-(small?.014f:.045f)*weight*scale);
+        }
+        static float PiledHeight(float before,float amount,float scale)=>Mathf.Min(1,before+amount*scale);
+
+        float DepositSoil(Vector3 hit,float amount,bool record,int savedMask=0)
         {
             if(!float.IsFinite(amount) || amount<=SoilNoiseEpsilon || amount>MaxShovelLoad ||
-               !SoilCoordinates(hit,out var x,out var z) || !OutdoorDigCentre(hit) ||
-               (record && (soilDeposits.Count>=MaxEarthworkRecords || FootingOccupies(hit,.16f))))return 0;
+               !SoilCoordinates(hit,out var x,out var z) || (record?!EarthworkExposed(hit):savedMask==0 && !OutdoorDigCentre(hit)) ||
+               (record && soilDeposits.Count>=MaxEarthworkRecords))return 0;
             int max=soil.heightmapResolution-1, x0=Math.Max(0,x-2), z0=Math.Max(0,z-2);
             int width=Math.Min(max,x+2)-x0+1, depth=Math.Min(max,z+2)-z0+1;
             var h=soil.GetHeights(x0,z0,width,depth);
-            float sx=soil.size.x/max,sz=soil.size.z/max,used=0,pileWeight=0;
+            float sx=soil.size.x/max,sz=soil.size.z/max,scale=SoilScale,used=0,pileWeight=0;
             var fillCapacity=new float[depth,width];var weight=new float[depth,width];
-            float totalRoom=0;
+            float totalRoom=0;int actualMask=0;
             for(int i=0;i<depth;i++)for(int j=0;j<width;j++){
                 int dx=x0+j-x,dz=z0+i-z;
-                if(!OutdoorDigCentre(groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz)))continue;
+                var sample=groundOrigin+new Vector3((x0+j)*sx,0,(z0+i)*sz);
+                int bit=1<<((dz+2)*5+dx+2);
+                if(record?!EarthworkExposed(sample):(savedMask==0?!OutdoorDigCentre(sample):(savedMask&bit)==0))continue;
                 float influence=Mathf.Clamp01(1-Mathf.Sqrt(dx*dx+dz*dz)/2.25f);
                 if(influence<=0)continue;
-                fillCapacity[i,j]=Mathf.Max(0,.5f-h[i,j]);totalRoom+=fillCapacity[i,j];
+                actualMask|=bit;fillCapacity[i,j]=Mathf.Max(0,.5f-h[i,j])/scale;totalRoom+=fillCapacity[i,j];
                 weight[i,j]=influence;pileWeight+=influence;
             }
             float fill=Mathf.Min(totalRoom,amount);
             if(fill>SoilNoiseEpsilon)for(int i=0;i<depth;i++)for(int j=0;j<width;j++){
-                float before=h[i,j];h[i,j]=Mathf.Min(1,before+fill*fillCapacity[i,j]/totalRoom);used+=h[i,j]-before;
+                float before=h[i,j];h[i,j]=PiledHeight(before,fill*fillCapacity[i,j]/totalRoom,scale);used+=(h[i,j]-before)/scale;
             }
             float pile=Mathf.Max(0,amount-used);
             if(pile>SoilNoiseEpsilon && pileWeight>0)for(int i=0;i<depth;i++)for(int j=0;j<width;j++){
-                float before=h[i,j];h[i,j]=Mathf.Min(1,before+pile*weight[i,j]/pileWeight);used+=h[i,j]-before;
+                float before=h[i,j];h[i,j]=PiledHeight(before,pile*weight[i,j]/pileWeight,scale);used+=(h[i,j]-before)/scale;
             }
             if(used<=SoilNoiseEpsilon)return 0;
             SetEarthHeights(x0,z0,h);
             if(record){
-                soilDeposits.Add(new SoilDepositData{AfterExcavations=digs.Count,Point=hit,ShovelAmount=amount});
+                soilDeposits.Add(new SoilDepositData{AfterExcavations=digs.Count,Point=hit,ShovelAmount=amount,SampleMask=actualMask});
                 OnLocalGroundChanged(hit,true);
                 crewRevision++;
             }
@@ -424,8 +464,8 @@ namespace Freezer.Foundation
             foreach(var d in w.SoilDeposits){
                 if(d.AfterExcavations<previous || d.AfterExcavations>w.Excavations.Count ||
                    !float.IsFinite(d.ShovelAmount) || d.ShovelAmount<=SoilNoiseEpsilon || d.ShovelAmount>MaxShovelLoad ||
-                   !float.IsFinite(d.Point.x) || !float.IsFinite(d.Point.y) || !float.IsFinite(d.Point.z) ||
-                   Mathf.Abs(d.Point.x)>40 || d.Point.z< -38 || d.Point.z>42 || !OutdoorDigCentre(d.Point))return false;
+                   !SavedTerrainPoint(d.Point) || d.SampleMask<0 || d.SampleMask>FullSoilBrush ||
+                   (d.SampleMask==0 && !OutdoorDigCentre(d.Point)))return false;
                 previous=d.AfterExcavations;
             }
             return true;
@@ -468,7 +508,7 @@ namespace Freezer.Foundation
                 while(true){
                     while(incoming!=null && deposit<incoming.Count && incoming[deposit].AfterExcavations==nextCut){
                         var d=incoming[deposit++];
-                        DepositSoil(d.Point,d.ShovelAmount,false);
+                        DepositSoil(d.Point,d.ShovelAmount,false,d.SampleMask);
                         soilDeposits.Add(d);
                     }
                     if(nextCut>=w.Excavations.Count)break;

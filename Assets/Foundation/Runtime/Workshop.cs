@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -154,7 +155,7 @@ namespace Freezer.Foundation
             return PlaceImported(id,null,basePosition,size,Quaternion.Euler(0,yaw,0),out _,exact,true);
         }
 
-        Vector3 groundOrigin = new(-40, -2, -38);
+        Vector3 groundOrigin = new(-40, DigTerrainBaseY, -38);
         readonly Color White = new(.96f, .97f, .98f);
         Material Mat(Color color, float gloss = .12f)
         {
@@ -192,7 +193,7 @@ namespace Freezer.Foundation
             red = Mat(new(.48f,.085f,.065f),.32f);
             dark = Mat(new(.065f,.085f,.098f));
             cream = Mat(new(.91f,.86f,.71f));
-            soil = new TerrainData { heightmapResolution = 257, size = new Vector3(80,4,80) };
+            soil = new TerrainData { heightmapResolution = 257, size = new Vector3(80,DigTerrainHeight,80) };
             var heights = new float[257,257];
             for(var z=0;z<257;z++) for(var x=0;x<257;x++) heights[z,x]=.5f;
             soil.SetHeights(0,0,heights);
@@ -221,6 +222,7 @@ namespace Freezer.Foundation
 
         Mesh timberBeamMesh;
         MaterialPropertyBlock timberUV;
+        Material OsbMaterial()=>Surface("oriented_strand_board",new Color(.64f,.47f,.28f),.14f,0,Vector2.one);
         void FitStockGrain(GameObject shape,Vector3 size,string stockId)
         {
             var filter=shape.GetComponent<MeshFilter>();
@@ -251,7 +253,7 @@ namespace Freezer.Foundation
             shape.GetComponent<MeshRenderer>().SetPropertyBlock(timberUV);
         }
 
-        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush,ToolKind.BrickTrowel,ToolKind.PlasteringFloat,ToolKind.Eraser,ToolKind.MeasuringTape,ToolKind.AngleGrinder};
+        static readonly ToolKind[] PaletteToolKinds={ToolKind.Hammer,ToolKind.Pencil,ToolKind.HandSaw,ToolKind.Shovel,ToolKind.Trowel,ToolKind.Drill,ToolKind.UtilityKnife,ToolKind.Welder,ToolKind.Screwdriver,ToolKind.Paintbrush,ToolKind.BrickTrowel,ToolKind.PlasteringFloat,ToolKind.Eraser,ToolKind.MeasuringTape,ToolKind.AngleGrinder,ToolKind.SpiritLevel};
         static bool ToolVisualSpec(ToolKind kind,out string model,out Vector3 center,out Vector3 dimensions,out Vector3 angles)
         {
             model = null;
@@ -285,6 +287,8 @@ namespace Freezer.Foundation
                     model="measuring_tape_cc0";center=Vector3.zero;dimensions=new(.065f,.084f,.084f);break;
                 case ToolKind.AngleGrinder:
                     model="angle_grinder_cc0";center=new(0,.022f,.060f);dimensions=new(.070f,.079f,.316f);break;
+                case ToolKind.SpiritLevel:
+                    model="spirit_level";dimensions=new(.602f,.059f,.032f);break;
                 case ToolKind.Eraser:
                     model="workshop_eraser"; dimensions=new(.056f,.022f,.045f);break;
                 case ToolKind.Screwdriver:
@@ -302,12 +306,39 @@ namespace Freezer.Foundation
             return model != null;
         }
 
-        void BuildPaletteTool(ToolKind kind,Vector3 home)
+        const int ToolsPerPlayer=2, TotalPaletteToolSlots=4;
+        static string PaletteToolId(ToolKind kind,int slot)=>slot==0?"palette-tool:"+kind:"palette-tool:"+kind+":"+slot;
+        SiteObject PaletteToolAt(ToolKind kind,int slot,bool build=false)
+        {
+            if(slot<0 || slot>=TotalPaletteToolSlots)return null;
+            string id=PaletteToolId(kind,slot);
+            var found=tools.FirstOrDefault(t=>t && t.PaletteManaged && t.Id==id);
+            if(!found && build && slot>0 && PaletteToolKinds.Contains(kind)){
+                BuildPaletteTool(kind,new Vector3(0,-50,0),slot);
+                found=tools.FirstOrDefault(t=>t && t.PaletteManaged && t.Id==id);
+            }
+            return found;
+        }
+        int AvailablePaletteSlot(ToolKind kind,bool guest)
+        {
+            int from=guest?ToolsPerPlayer:0;
+            for(int slot=from;slot<from+ToolsPerPlayer;slot++){
+                var item=PaletteToolAt(kind,slot);
+                if(!item || !item.gameObject.activeSelf)return slot;
+            }
+            return -1;
+        }
+        int PaletteSlotOf(SiteObject item)
+        {
+            for(int slot=0;slot<TotalPaletteToolSlots;slot++)if(item.Id==PaletteToolId(item.Tool,slot))return slot;
+            return -1;
+        }
+        void BuildPaletteTool(ToolKind kind,Vector3 home,int slot=0)
         {
             if(!ToolVisualSpec(kind,out var model,out var center,out var size,out var angles) || !Resources.Load<GameObject>("WorkshopModels/"+model+"/Mesh"))return;
             int previous=tools.Count;BuildTool(kind,home,true);
             if(tools.Count!=previous+1)return;
-            var tool=tools[previous];tool.PaletteManaged=true;tool.Id="palette-tool:"+kind;tool.gameObject.SetActive(false);
+            var tool=tools[previous];tool.PaletteManaged=true;tool.Id=PaletteToolId(kind,slot);tool.gameObject.SetActive(false);
             // Portable tools are real inventory objects; the board has no duplicate meshes.
 
         }
@@ -371,6 +402,7 @@ namespace Freezer.Foundation
                 box.size=Vector3.Max(fitted.size,new Vector3(.035f,.035f,.035f));
                 if(kind==ToolKind.Pencil)FindPencilTip(t,fitted);
                 if(kind==ToolKind.Hammer)ConfigureClawHammer(t,fitted);
+                if(kind==ToolKind.SpiritLevel)o.AddComponent<SpiritLevelGauge>().Initialize(fitted);
                 t.HasGripLocal=true;
                 t.GripLocal=kind switch{
                     ToolKind.Hammer=>FindToolMarker(t,"FoundationHammerGrip")?.localPosition??new Vector3(0,fitted.min.y+fitted.size.y*.23f,0),
@@ -380,6 +412,7 @@ namespace Freezer.Foundation
                     ToolKind.Paintbrush or ToolKind.Welder=>new Vector3(fitted.center.x,fitted.center.y,fitted.min.z+fitted.size.z*.25f),
                     ToolKind.BrickTrowel=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.15f,fitted.center.z),
                     ToolKind.Trowel=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.20f,fitted.min.z+fitted.size.z*.25f),
+                    ToolKind.SpiritLevel=>fitted.center+Vector3.left*(fitted.size.x*.26f),
                     ToolKind.PlasteringFloat=>new Vector3(fitted.center.x,fitted.max.y-fitted.size.y*.18f,fitted.center.z),
                     _=>fitted.center
                 };

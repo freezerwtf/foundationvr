@@ -9,7 +9,7 @@ namespace Freezer.Foundation
         [Serializable] sealed class RelayMessage
         {
             public string type,code,resume,role,peer,payload,message,playerName,key,operation,accountId,worldId;
-            public int version,generation,shirt,pants;
+            public int version,generation,shirt,pants,workshopAccessMs;
             public bool hostOnline,ownerBadge,ownOwnerBadge,verifiedPlus,plusBadgeOptIn;
             public long expiresAt,nextRenameAt,plusExpiresAt,plusBadgeUntil;
         }
@@ -117,18 +117,20 @@ namespace Freezer.Foundation
 #endif
                                     break;
                                 }
-                                if(packet.kind=="pose")SetRemoteCrewProfile(msg);FromGuest(packet);
+                                if(packet.kind=="pose")SetRemoteCrewProfile(msg);
+                                FromGuest(packet,msg.workshopAccessMs>0 && msg.workshopAccessMs<=MaxWorkshopAccessMs);
                             }else{
                                 if(packet.kind=="pose")SetRemoteCrewProfile(msg);FromHost(packet);if(packet.kind=="site")relayAwaitingSite=false;
+                                ApplyRemoteWorkshopMaterialAccess(msg.workshopAccessMs);
                             }break;
                         case "host_reconnected":
                             if(relayHost || msg.generation<=relayOwnerGeneration)throw new InvalidDataException();
-                            relayOwnerGeneration=msg.generation;relayHostOnline=true;relayAwaitingSite=true;authenticated=true;crewEditor=false;
+                            relayOwnerGeneration=msg.generation;relayHostOnline=true;relayAwaitingSite=true;authenticated=true;crewEditor=false;ClearRemoteWorkshopMaterialAccess();
                             Tell("Host reconnected. Synchronizing workshop.");RefreshCrewUI();break;
                         case "host_disconnected":
                             if(relayHost)throw new InvalidDataException();
                             if(msg.generation!=relayOwnerGeneration)break;
-                            relayHostOnline=false;relayAwaitingSite=true;authenticated=false;hasPose=false;crewEditor=false;CancelGuestRack();CancelGuestSaw();StopMixerTransport();DestroyPeerAvatar();
+                            relayHostOnline=false;relayAwaitingSite=true;authenticated=false;ClearRemoteWorkshopMaterialAccess();hasPose=false;crewEditor=false;CancelGuestRack();CancelGuestSaw();StopMixerTransport();DestroyPeerAvatar();
                             Tell("Host disconnected. Your local site is preserved.");RefreshCrewUI();break;
                         case "error":relayError=msg.message??"Online request failed.";Tell(relayError);RefreshCrewUI();break;
                         case "kicked":case "banned":case "ended":relayToken="";throw new IOException("Session ended by host");

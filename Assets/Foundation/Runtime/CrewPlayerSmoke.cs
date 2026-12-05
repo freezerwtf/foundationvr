@@ -23,7 +23,7 @@ namespace Freezer.Foundation
         IEnumerator RunCrewTest()
         {
             yield return null;
-            var routine=crewTestSide=="relayv2host"?RelayV2HostSmoke():crewTestSide=="relayv2guest"?RelayV2GuestSmoke():crewTestSide=="combined"?CombinedUpdateSmoke():crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="stationarytitle"?StationaryTitleSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
+            var routine=crewTestSide=="workshoppolish"?WorkshopPolishSmoke():crewTestSide=="relayv2host"?RelayV2HostSmoke():crewTestSide=="relayv2guest"?RelayV2GuestSmoke():crewTestSide=="combined"?CombinedUpdateSmoke():crewTestSide=="bucket"?BucketSupplySmoke():crewTestSide=="cement"?CementSupplySmoke():crewTestSide=="sawauthority"?SawAuthoritySmoke():crewTestSide=="drywall"?DrywallSmoke():crewTestSide=="rackhost"?RackHostSmoke():crewTestSide=="rackguest"?RackGuestSmoke():crewTestSide=="relayhost"?RelayHostSmoke():crewTestSide=="relayguest"?RelayGuestSmoke():crewTestSide=="stationarytitle"?StationaryTitleSmoke():crewTestSide=="title"?TitleSmoke():crewTestSide=="handle"?MixerHandleSmoke():crewTestSide=="concrete"?ConcretePlayerSmoke():crewTestSide=="hands"?HandPlayerSmoke():crewTestSide=="visual"?CaptureFrontEnd():crewTestSide=="profile"?ProfileInspections():crewTestSide=="host"?HostSmoke():GuestSmoke();
             while(true){
                 object wait;
                 try{
@@ -35,16 +35,57 @@ namespace Freezer.Foundation
             Debug.Log("[Foundation] "+crewTestSide+(crewTestSide=="bucket"||crewTestSide=="cement"||crewTestSide=="sawauthority"||crewTestSide=="drywall"||crewTestSide=="title"||crewTestSide=="stationarytitle"||crewTestSide=="profile"||crewTestSide=="visual"||crewTestSide=="concrete"||crewTestSide=="hands"||crewTestSide=="handle"?" player checks passed.":" multiplayer game-player checks passed."));
             Application.Quit(0);
         }
+        void AssertActivePanelLaser(string name)
+        {
+            Require(menuAimSurface!=null,"No visible panel for "+name);
+            var surface=menuAimSurface;var within=surface.TransformPoint(surface.rect.center);
+            var ray=new Ray(within-surface.forward*.5f,surface.forward);
+            Require(TryAimAtUiPanel(ray,null,out var point) && (point-within).sqrMagnitude<.000001f,"Laser did not terminate on "+name);
+            var outside=surface.TransformPoint(surface.rect.center+Vector2.right*(surface.rect.width+20f));
+            Require(!TryAimAtUiPanel(new Ray(outside-surface.forward*.5f,surface.forward),null,out _),"Laser stopped outside the visible "+name+" panel");
+        }
+        void CheckToolQuotas()
+        {
+            var kind=PaletteToolKinds.First(k=>PaletteToolAt(k,0)!=null);
+            var quotaOrigin=new Vector3(-6,.8f,-4);
+            Require(PlacePaletteTool(kind,false,quotaOrigin) && PlacePaletteTool(kind,false,quotaOrigin+Vector3.right) && !PlacePaletteTool(kind,false,quotaOrigin),"Host two-tool quota");
+            Require(PlacePaletteTool(kind,true,quotaOrigin+Vector3.forward) && PlacePaletteTool(kind,true,quotaOrigin+Vector3.one) && !PlacePaletteTool(kind,true,quotaOrigin),"Independent guest two-tool quota");
+            var toolSave=CaptureWorkshop();ValidateWorkshop(toolSave);RestoreWorkshop(toolSave);
+            Require(tools.Count(t=>t.Tool==kind && t.gameObject.activeSelf)==4 && tools.Where(t=>t.Tool==kind).Select(t=>t.Id).Distinct().Count()==4,"Four distinct host/guest tools did not round-trip");
+            foreach(var t in tools.Where(t=>t.Tool==kind))t.gameObject.SetActive(false);
+        }
+        IEnumerator WorkshopPolishSmoke()
+        {
+            yield return null;
+            Require(atTitle && IsMainMenuOpen(),"Title did not open");
+            AssertActivePanelLaser("title");
+            menuTab=4;DrawMenuPage();AssertActivePanelLaser("height calibration");
+            menuTab=0;DrawMenuPage();Press("NEW WORLD");
+            ToggleMenuUI();AssertActivePanelLaser("pause");
+            Press("SAVE WORLD");AssertActivePanelLaser("save picker");
+            CloseMenuUI();OpenSpawnPalette();AssertActivePanelLaser("spawn menu");CloseSpawnPalette();
+            CheckToolQuotas();
+            var size=new Vector3(1.2f,.10f,.20f);
+            var beam=Spawn(StockKind.Timber,size,new Vector3(10,1,8),Quaternion.identity);beam.Body.isKinematic=true;
+            Physics.SyncTransforms();
+            var above=beam.transform.position+Vector3.up;
+            Require(Physics.Raycast(above,Vector3.down,out var hit,2f) && hit.collider.GetComponentInParent<SiteObject>()==beam,"Could not aim at the top of the existing beam");
+            Require(CheckSpawnClearance(hit,size,above,UseDistance,null,out var position),"Single beam on an existing beam was rejected");
+            Require(CheckSpawnClearance(hit,PaletteStackBox(size,3),above,UseDistance,null,out var multiple) && (PaletteStackBase(multiple,size,3)-position).sqrMagnitude<.000001f,"Quantity changed the first beam position");
+            Debug.Log("[Foundation] Menu surface, stacked placement, and tool allotment checks passed.");
+        }
         IEnumerator CombinedUpdateSmoke()
         {
             yield return null;
             Require(atTitle && IsMainMenuOpen(),"Title did not open");
+            AssertActivePanelLaser("title");
+            menuTab=4;DrawMenuPage();AssertActivePanelLaser("height calibration");menuTab=0;DrawMenuPage();
             var newPath=SlotPath(9);var oldPath=SlotPath(0);
             File.WriteAllText(oldPath,"{\"Schema\":1,\"Pieces\":[],\"Joints\":[],\"Excavations\":[]}");
             var legacy=File.ReadAllText(oldPath);
             Press("NEW WORLD");
             Require(!atTitle && !IsMainMenuOpen() && autosaveSlot<0 && !File.Exists(newPath) && File.ReadAllText(oldPath)==legacy,"New World did not stay unsaved");
-            ToggleMenuUI();Press("SAVE WORLD");Press("SLOT 10");Press("TYPE T");Press("CASE");Press("TYPE e");Press("TYPE n");Press("CONFIRM SAVE");
+            ToggleMenuUI();AssertActivePanelLaser("pause");Press("SAVE WORLD");AssertActivePanelLaser("save picker");Press("SLOT 10");Press("TYPE T");Press("CASE");Press("TYPE e");Press("TYPE n");Press("CONFIRM SAVE");
             Require(PeekWorldSlot(9)?.DisplayName=="Ten" && autosaveSlot<0,"Named save failed or enabled autosave");
             Press("AUTOSAVE");Press("CHOOSE AUTOSAVE SLOT");Press("SLOT 10");Press("CONFIRM SAVE");
             Require(menuTab==OverwritePage && autosaveSlot<0,"Overwrite confirmation was bypassed");
@@ -57,6 +98,7 @@ namespace Freezer.Foundation
             var outside=menuPage.TransformPoint(menuPage.rect.center+Vector2.right*menuPage.rect.width);
             Require(!TryAimAtSpawnPanel(new Ray(outside+menuPage.forward*.5f,-menuPage.forward),null,out _),"Laser hit outside the spawn panel");
             CloseSpawnPalette();
+            CheckToolQuotas();
             var board=Spawn(StockKind.Timber,new Vector3(.12f,.35f,.25f),new Vector3(-5,1,-4),Quaternion.identity);
             var size=new Vector3(.014f,.065f,.014f);
             var angle=new Vector3(.8f,.6f,0);

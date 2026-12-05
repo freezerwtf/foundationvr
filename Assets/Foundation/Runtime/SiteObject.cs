@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Freezer.Foundation
 {
-    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood, AngleBracket, CinderBlock, MetalPipe, Ladder, Hinge }
-    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush, BrickTrowel, PlasteringFloat, Eraser, MeasuringTape, AngleGrinder }
+    public enum StockKind { Timber, Steel, Brick, Concrete, Drywall, CementBag, Nail, WaterCan, Screw, AggregateBucket, GravelPatch, SurveyStake, SheetSteel, PaintPot, MortarBucket, Plywood, AngleBracket, CinderBlock, MetalPipe, Ladder, Hinge, Wheelbarrow, OSB, Excavator, DumpTruck }
+    public enum ToolKind { Hammer, Pencil, HandSaw, Shovel, Drill, Welder, Trowel, NailGun, ConcreteBucket, UtilityKnife, Screwdriver, Paintbrush, BrickTrowel, PlasteringFloat, Eraser, MeasuringTape, AngleGrinder, SpiritLevel }
     public sealed class SiteObject : MonoBehaviour
     {
         public Rigidbody Body;
@@ -76,10 +76,10 @@ namespace Freezer.Foundation
     {
         public Vector3 Point;
         public int AfterExcavations;
-        public float ShovelAmount;
+        public float ShovelAmount; public int SampleMask;
     }
     [Serializable] public sealed class NailData { public string NailId, BoardId, BackingId; public bool ExplicitBacking; public Vector3 LocalPoint, LocalNormal, LocalDriveAxis; public int Strikes; public float DriveProgress; }
-    [Serializable] public sealed class ToolPlacementData { public ToolKind Kind; public Vector3 Position; public Quaternion Rotation; }
+    [Serializable] public sealed class ToolPlacementData { public ToolKind Kind; public int Slot; public Vector3 Position; public Quaternion Rotation; }
     [Serializable] public sealed class ShutterData { public float Travel; }
     [Serializable] public sealed class PieceData
     {
@@ -88,6 +88,9 @@ namespace Freezer.Foundation
         public bool WasCut;
         public bool DrywallScored; public float DrywallScoreX;
         public int SupplyUnits, MortarUnits;
+        public float WheelbarrowSoil;
+        public int WheelbarrowGravel;
+        public float WorkshopMachineSoil;
         public Vector3 Position, Size;
         public Quaternion Rotation;
         public List<Vector3> Marks = new();

@@ -322,7 +322,7 @@ namespace Freezer.Foundation
             var hit=walker.Move((walkingVelocity+Vector3.up*verticalVelocity)*dt);
             if(verticalVelocity<=0 && (hit&CollisionFlags.Below)!=0)verticalVelocity=-.6f;
             if(verticalVelocity>0 && (hit&CollisionFlags.Above)!=0)verticalVelocity=0;
-            if(walker.transform.position.y<-2.3f)TeleportTo(stand+Vector3.up*.08f);
+            if(walker.transform.position.y<DigTerrainBaseY-.30f)TeleportTo(stand+Vector3.up*.08f);
         }
 
         bool TrackedBodyObstructed(float height,Vector3 center)

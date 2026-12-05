@@ -37,7 +37,11 @@ namespace Freezer.Foundation
             public List<QuickPreset> Palettes=new(), Loadouts=new();
             public string AutoLoadout="";
         }
-        PlusQuickSettings quickSettings;
+        PlusQuickSettings quickSettings,guestQuickSettings;
+        const int SharedQuickGuideTab=4;
+        static readonly int[] SharedQuickGuides={1,3,4,5,8,9};
+        int quickGuestGuideIndex;
+        bool UsingSharedQuickData=>CrewGuest && HasRemoteWorkshopMaterialAccess && !HasFoundationPremium;
         bool quickDrawerOpen,quickRecentTools,quickTyping,quickLowercase=true;
         int quickTab,quickPage;
         string quickPresetName="",quickSelectedPreset="";
@@ -45,8 +49,10 @@ namespace Freezer.Foundation
 
         static bool SameQuickSelection(QuickSelection a,QuickSelection b)=>a!=null && b!=null &&
             a.Tool==b.Tool && a.Key==b.Key && a.Variant==b.Variant;
+        static readonly string[] QuickPlusStockKeys={"heavy-timber-beam","thick-plywood-panel","wide-steel-billet"};
         static QuickSelection QuickMaterial(int kind,int variant)
-            =>kind>=0 && kind<QuickMaterialKeys.Length?new QuickSelection{Key=QuickMaterialKeys[kind],Variant=variant}:null;
+            =>IsPlusWorkshopStock(kind)?new QuickSelection{Key=QuickPlusStockKeys[kind-FirstPlusWorkshopStock],Variant=variant}:
+                kind>=0 && kind<QuickMaterialKeys.Length?new QuickSelection{Key=QuickMaterialKeys[kind],Variant=variant}:null;
         static QuickSelection QuickTool(ToolKind tool)=>new(){Tool=true,Key=tool.ToString()};
         static bool DecodeQuickSelection(QuickSelection item,out ToolKind tool,out int kind)
         {
@@ -54,7 +60,8 @@ namespace Freezer.Foundation
             if(item==null || string.IsNullOrEmpty(item.Key) || item.Key.Length>32)return false;
             if(item.Tool)return item.Variant==0 && Enum.TryParse(item.Key,false,out tool) &&
                 tool.ToString()==item.Key && PaletteToolKinds.Contains(tool);
-            kind=Array.IndexOf(QuickMaterialKeys,item.Key);
+            int plus=Array.IndexOf(QuickPlusStockKeys,item.Key);
+            kind=plus>=0?FirstPlusWorkshopStock+plus:Array.IndexOf(QuickMaterialKeys,item.Key);
             return kind>=0 && item.Variant>=0 && item.Variant<SpawnOptionCount(kind);
         }
         static List<QuickSelection> CleanQuickSelections(IEnumerable<QuickSelection> source,int limit,bool? tools=null)
@@ -95,6 +102,7 @@ namespace Freezer.Foundation
         }
         PlusQuickSettings FoundationQuickData()
         {
+            if(UsingSharedQuickData)return guestQuickSettings??=new PlusQuickSettings();
             if(quickSettings!=null)return quickSettings;
             var raw=PlayerPrefs.GetString(PlusQuickPrefs,"");
             try{if(raw.Length>0 && raw.Length<=QuickSaveLimit)quickSettings=JsonUtility.FromJson<PlusQuickSettings>(raw);}
@@ -105,7 +113,7 @@ namespace Freezer.Foundation
         }
         void WriteFoundationQuickData()
         {
-            if(!HasFoundationPremium || quickSettings==null)return;
+            if(UsingSharedQuickData || !HasFoundationPremium || quickSettings==null)return;
             var json=JsonUtility.ToJson(quickSettings);
             if(json.Length>QuickSaveLimit)return;
             PlayerPrefs.SetString(PlusQuickPrefs,json);PlayerPrefs.Save();
@@ -136,13 +144,26 @@ namespace Freezer.Foundation
         {
             quickDrawerOpen=quickTyping=false;quickSelectedPreset="";quickPage=0;
         }
-        bool FoundationQuickAvailable()=>HasFoundationPremium && !atTitle && (!CrewGuest || GuestPaletteReady);
+        bool FoundationQuickAvailable()=>!atTitle && (CrewGuest?GuestPaletteReady &&
+            (HasFoundationPremium || HasRemoteWorkshopMaterialAccess):HasFoundationPremium);
+        bool ClearSharedQuickConveniences()
+        {
+            bool redraw=false;
+            if(guestQuickSettings!=null){
+                guestQuickSettings=null;redraw=quickDrawerOpen;
+                ResetFoundationPlusQuickDrawer();quickTab=0;
+            }
+            if(quickTab==SharedQuickGuideTab){
+                quickTab=0;quickGuestGuideIndex=0;redraw|=quickDrawerOpen;
+            }
+            return redraw;
+        }
         bool QuickItemAvailable(QuickSelection item)
         {
             if(!DecodeQuickSelection(item,out var tool,out int kind))return false;
             if(item.Tool)return !CrewGuest && tools.Any(t=>t && t.PaletteManaged && t.Tool==tool && !ToolInExpandedBelt(t) &&
                 t!=held && t!=leftHeld && t!=peerSaw);
-            return (!CrewGuest || (GuestPaletteReady && CrewMaterialAllowed(kind,item.Variant))) &&
+            return CanUseWorkshopStock(kind) && (!CrewGuest || (GuestPaletteReady && CrewMaterialAllowed(kind,item.Variant))) &&
                 ResolveSpawnSelection(kind,item.Variant,out _,out _);
         }
         QuickSelection CurrentQuickSelection()=>spawnSelected?
@@ -166,35 +187,64 @@ namespace Freezer.Foundation
                 quickDrawerOpen=!quickDrawerOpen;quickTyping=false;quickSelectedPreset="";quickPage=0;DrawMenuPage();
             },quickDrawerOpen,compact:true,display:quickDrawerOpen?"Catalogue":"Quick +");
             if(!quickDrawerOpen)return false;
-            if(quickTyping){DrawQuickNaming();return true;}
-            var settings=FoundationQuickData();
-            for(int i=0;i<4;i++){
-                int view=i;
-                if(i==3 && CrewGuest)continue;
-                UiButton(menuPage,"QUICK TAB "+i,22+i*190,62,181,41,()=>{
-                    quickTab=view;quickSelectedPreset="";quickPage=0;DrawMenuPage();
-                },quickTab==i,compact:true,display:QuickTabTitles[i]);
+            bool shared=UsingSharedQuickData, guides=HasRemoteWorkshopMaterialAccess;
+            if((quickTab==3 && CrewGuest) || (quickTab==1 && shared) || (quickTab==SharedQuickGuideTab && !guides)){
+                quickTab=0;quickTyping=false;quickSelectedPreset="";
             }
-            if(quickTab==3 && CrewGuest)quickTab=0;
+            if(quickTyping){DrawQuickNaming();return true;}
+            int slot=0;
+            for(int i=0;i<=SharedQuickGuideTab;i++){
+                if((i==3 && CrewGuest) || (i==1 && shared) || (i==SharedQuickGuideTab && !guides))continue;
+                int view=i;
+                UiButton(menuPage,"QUICK TAB "+i,22+slot++*190,62,181,41,()=>{
+                    if(!FoundationQuickAvailable() || (view==SharedQuickGuideTab && !HasRemoteWorkshopMaterialAccess))return;
+                    quickTab=view;quickSelectedPreset="";quickPage=0;DrawMenuPage();
+                },quickTab==i,compact:true,display:i==SharedQuickGuideTab?"Visual guide":QuickTabTitles[i]);
+            }
+            if(quickTab==SharedQuickGuideTab){DrawSharedQuickGuide();return true;}
+            var settings=FoundationQuickData();
             if(quickTab==0)DrawQuickFavourites(settings);
             else if(quickTab==1)DrawQuickHistory(settings);
             else DrawQuickPresets(settings,quickTab==3);
             return true;
         }
+        void DrawSharedQuickGuide()
+        {
+            if(!HasRemoteWorkshopMaterialAccess)return;
+            quickGuestGuideIndex=Mathf.Clamp(quickGuestGuideIndex,0,SharedQuickGuides.Length-1);
+            int index=SharedQuickGuides[quickGuestGuideIndex];
+            var row=WorkshopManual[index];
+            Label(menuPage,"Guide sharing","HOST-SHARED WORKSHOP GUIDE",24,111,727,27,15,UiGold,FontStyle.Bold);
+            Label(menuPage,"Guide topic",row.Title,24,140,494,43,25,UiCream,FontStyle.Bold);
+            Label(menuPage,"Guide details",row.Body,24,189,460,146,20,UiCream,FontStyle.Normal,TextAnchor.UpperLeft);
+            var illustration=UiRect(menuPage,"Workshop guide illustration",530,145,223,172);
+            DrawPracticeIllustration(illustration,row.Figure,index);
+            if(quickGuestGuideIndex>0)
+                UiButton(menuPage,"QUICK GUIDE BACK",24,352,182,38,()=>ChangeSharedQuickGuide(-1),compact:true,display:"Previous");
+            if(quickGuestGuideIndex+1<SharedQuickGuides.Length)
+                UiButton(menuPage,"QUICK GUIDE NEXT",574,352,180,38,()=>ChangeSharedQuickGuide(1),compact:true,display:"Next");
+            Label(menuPage,"Guide page",(quickGuestGuideIndex+1)+" / "+SharedQuickGuides.Length,342,351,116,39,16,UiMute);
+            Label(menuPage,"Guide permission","Reference only. Your host controls which tools guests can use.",24,402,730,31,16,UiMute);
+        }
+        void ChangeSharedQuickGuide(int delta)
+        {
+            if(!HasRemoteWorkshopMaterialAccess || quickTab!=SharedQuickGuideTab)return;
+            quickGuestGuideIndex=Mathf.Clamp(quickGuestGuideIndex+delta,0,SharedQuickGuides.Length-1);DrawMenuPage();
+        }
         void DrawQuickFavourites(PlusQuickSettings settings)
         {
             var item=CurrentQuickSelection();
-            if(item!=null && DecodeQuickSelection(item,out _,out _)){
+            if(item!=null && (!CrewGuest || !item.Tool) && DecodeQuickSelection(item,out _,out _)){
                 bool pinned=settings.Favourites.Any(x=>SameQuickSelection(x,item));
                 UiButton(menuPage,"FAVOURITE CURRENT",22,112,368,38,()=>ToggleQuickFavourite(item),
                     compact:true,display:pinned?"Unpin selected item":"Pin selected item and size");
             }
-            Label(menuPage,"Favourite hint","Choose an item in Catalogue first. Favourites keep the exact size.",22,359,752,40,17,UiMute);
+            Label(menuPage,"Favourite hint",UsingSharedQuickData?"Choose a material in Catalogue. These pins only last in this workshop.":"Choose an item in Catalogue first. Favourites keep the exact size.",22,359,752,40,17,UiMute);
             DrawQuickEntries(settings.Favourites,true,"No favourites yet.");
         }
         void ToggleQuickFavourite(QuickSelection item)
         {
-            if(!FoundationQuickAvailable() || !DecodeQuickSelection(item,out _,out _))return;
+            if(!FoundationQuickAvailable() || (CrewGuest && item?.Tool==true) || !DecodeQuickSelection(item,out _,out _))return;
             var favorites=FoundationQuickData().Favourites;
             int existing=favorites.FindIndex(x=>SameQuickSelection(item,x));
             if(existing>=0)favorites.RemoveAt(existing);
@@ -264,13 +314,13 @@ namespace Freezer.Foundation
                     UiButton(menuPage,"AUTO LOADOUT",403,112,373,38,()=>ToggleQuickAuto(selected),compact:true,
                         display:settings.AutoLoadout==selected.Name?"New world: On":"New world: Off");
                 }else Label(menuPage,"Palette name",selected.Name,190,112,586,38,21,UiCream);
-                UiButton(menuPage,"DELETE QUICK PRESET",22,355,250,37,()=>DeleteQuickPreset(selected,loadouts),compact:true,display:"Remove this saved set");
+                UiButton(menuPage,"DELETE QUICK PRESET",22,355,250,37,()=>DeleteQuickPreset(selected,loadouts),compact:true,display:UsingSharedQuickData?"Remove session set":"Remove this saved set");
                 if(loadouts)Label(menuPage,"Loadout safety","Places tools on clear ground; never moves held or stored tools.",280,354,490,41,16,UiMute);
                 DrawQuickEntries(selected.Entries,false,"This saved set has no entries.");
                 return;
             }
             UiButton(menuPage,"SAVE QUICK PRESET",22,112,369,38,BeginQuickNaming,true,compact:true,
-                display:loadouts?"Save favourite tools as loadout":"Save favourite materials as palette");
+                display:loadouts?"Save favourite tools as loadout":UsingSharedQuickData?"Create a session palette":"Save favourite materials as palette");
             int pages=Math.Max(1,(presets.Count+QuickPageSize-1)/QuickPageSize);
             quickPage=Mathf.Clamp(quickPage,0,pages-1);
             for(int i=0;i<QuickPageSize && quickPage*QuickPageSize+i<presets.Count;i++){
@@ -334,7 +384,7 @@ namespace Freezer.Foundation
         }
         void SubmitQuickPreset()
         {
-            if(!FoundationQuickAvailable())return;
+            if(!FoundationQuickAvailable() || (quickTab==3 && CrewGuest))return;
             var settings=FoundationQuickData();bool tools=quickTab==3;
             var list=tools?settings.Loadouts:settings.Palettes;
             string name=CleanWorldName(quickPresetName);

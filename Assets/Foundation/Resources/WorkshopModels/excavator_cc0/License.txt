@@ -1,0 +1,6 @@
+Generic zero tail swing excavator, 1.7 ton class by CadCraft, version 2.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+https://getcadcraft.com/library/item/generic-zero-tail-swing-excavator-1-7-ton-class
+https://getcadcraft.com/library/file/12380/item.json?dl=1
+Source cache SHA-256 a02b2612e2a4079abb79d5625e32fa3bb7c24e3b82b9824bf662ac2b379b03ca
+Converted from millimetres and separated moving parts. Truck uses an open game tray backing in place of a solid CAD envelope.

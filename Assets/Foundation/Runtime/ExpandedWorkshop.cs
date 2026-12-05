@@ -11,16 +11,17 @@ namespace Freezer.Foundation
         static int SpawnOptionCount(int kind)=>kind switch{
             0 or 1 or 5 or 7 or 10 or 12 or 13 or 14 =>5,
             3 or 16 or 19 or 20 =>4,
+            26=>3,
             21=>2,
             11=>PaintOptionLabels.Length,
-            2 or 8 or 9 or 15 or 17 or 18 or 22=>1,
-            _=>0
+            2 or 8 or 9 or 15 or 17 or 18 or 22 or WheelbarrowMaterialId or ExcavatorMaterialId or DumpTruckMaterialId=>1,
+            _=>PlusWorkshopStockOptionCount(kind)
         };
         static readonly string[] PaintOptionLabels={"Linen","Workshop green","Oxide red","Slate blue","Charcoal","Safety yellow","Walnut","Ivory"};
         static readonly string[] SpawnLengths={"0.6 m","1.2 m","1.6 m","2.4 m","3.0 m"};
         static string ExpandedSpawnLabel(int kind)=>kind switch{
-            19=>"Cinder block",20=>"Steel pipe",21=>"Climbing ladder",22=>"Door hinge",
-            _=>SpawnMaterialLabels[kind]
+            26=>"OSB sheet",19=>"Cinder block",20=>"Steel pipe",21=>"Climbing ladder",22=>"Door hinge",WheelbarrowMaterialId=>"Wheelbarrow",ExcavatorMaterialId=>"Excavator",DumpTruckMaterialId=>"Dump truck",
+            _=>IsPlusWorkshopStock(kind)?PlusWorkshopStockLabel(kind):SpawnMaterialLabels[kind]
         };
         static readonly string[] SpawnMaterialLabels={"Timber board","Steel bar","Brick","Plasterboard","","Nail","","Screw","Gravel bucket","Survey stake","Sheet metal","Paint","Timber stud","Timber post","Flat steel bar","Mixing plaster","Plywood sheet","Mortar pail","90\u00b0 angle bracket"};
         static string[] ExpandedSpawnOptions(int kind)=>kind switch{
@@ -30,11 +31,12 @@ namespace Freezer.Foundation
             7=>new[]{"65 mm","90 mm","120 mm","160 mm","200 mm"},
             10=>new[]{"0.65 x 0.45 m","1.2 x 0.6 m","1.8 x 0.9 m","2.4 x 1.2 m","3.0 x 1.5 m"},
             11=>PaintOptionLabels,
+            26=>new[]{"Half sheet - 9 mm","Full sheet - 18 mm","Floor sheet - 22 mm"},
             16=>new[]{"1.22 x 0.61 m","2.44 x 1.22 m","0.61 x 0.61 m","2.44 m thick ply"},
             19=>new[]{"100 mm deep","140 mm deep","190 mm deep","Half block"},
             20=>new[]{"1 m / 25 mm","1.5 m / 40 mm","2 m / 60 mm","3 m / 89 mm"},
             21=>new[]{"2.1 m","3.0 m"},
-            _=>Array.Empty<string>()
+            _=>PlusWorkshopStockOptions(kind)
         };
         static Vector3 DrywallStockSize(int v)=>v switch{0=>new(1.20f,.0125f,.60f),1=>new(2.40f,.0125f,1.20f),2=>new(.60f,.0125f,.60f),_=>new(2.40f,.015f,1.20f)};
         static Vector3 PlywoodStockSize(int v)=>v switch{0=>new(1.22f,.018f,.61f),1=>new(2.44f,.018f,1.22f),2=>new(.61f,.018f,.61f),_=>new(2.44f,.024f,1.22f)};
@@ -42,8 +44,21 @@ namespace Freezer.Foundation
         static Vector3 MetalPipeSize(int v)=>v switch{0=>new(1f,.025f,.025f),1=>new(1.5f,.040f,.040f),2=>new(2f,.060f,.060f),_=>new(3f,.089f,.089f)};
         static Vector3 LadderSize(int v)=>v switch{0=>new(.47f,2.10f,.19f),_=>new(.55f,3f,.21f)};
         static readonly Vector3 HingeSize=new(.10f,.064f,.018f);
+        static Vector3 OsbStockSize(int option)=>option switch{
+            0=>new(1.22f,.009f,.61f),1=>new(2.44f,.018f,1.22f),2=>new(2.44f,.022f,1.22f),_=>Vector3.zero
+        };
         static bool ValidExpandedStock(PieceData p)
         {
+            if(p.Stock==StockKind.OSB){
+                if(p.SupplyUnits!=0)return false;
+                for(int i=0;i<3;i++){
+                    var profile=OsbStockSize(i);
+                    if((p.Size-profile).sqrMagnitude<1e-6f ||
+                       (p.WasCut && p.Size.x>=.025f && p.Size.x<profile.x+.001f &&
+                        Mathf.Abs(p.Size.y-profile.y)<.001f && Mathf.Abs(p.Size.z-profile.z)<.001f))return true;
+                }
+                return false;
+            }
             int options=p.Stock switch{StockKind.CinderBlock=>4,StockKind.MetalPipe=>4,StockKind.Ladder=>2,StockKind.Hinge=>1,_=>0};
             if(options==0)return true;
             if(p.SupplyUnits!=0)return false;
@@ -62,6 +77,8 @@ namespace Freezer.Foundation
         bool BuildExpandedStock(Transform root,StockKind stock,Vector3 size,bool collision)
         {
             switch(stock){
+                case StockKind.Wheelbarrow:return BuildWheelbarrow(root,size,collision);
+                case StockKind.Excavator:case StockKind.DumpTruck:return BuildWorkshopVehicle(root,stock,size,collision);
                 case StockKind.CinderBlock:
                     if(!cinderBlockMaterial)cinderBlockMaterial=Surface("concrete_block_wall_02",new Color(.48f,.48f,.46f),.06f,0,Vector2.one);
                     var mat=cinderBlockMaterial?cinderBlockMaterial:concrete;

@@ -20,3 +20,6 @@ Profile database stores stable random account IDs, credential digests, avatar co
 ### Persistent world invites
 
 Protocol 2 assigns a six-character code to the authenticated host and persistent world ID. A code does not expire; a world must be open to accept joins. Close/reopen and relay restarts retain the code. Only explicit host regeneration replaces it; old codes are not reissued. Set FOUNDATION_WORLD_FILE to a persistent service-writable private path (defaults next to the profiles file) and include it in backups. Protocol 1 keeps its existing behavior and cannot join protocol 2 rooms.
+
+
+Shared Plus workshop stock: V2 relay frames carry a fresh short lease while the current host is connected and their Owner or subscription entitlement is verified by the server. Only existing Editors may place Plus stock, enforced again on each guest placement by the relay and host. An active lease only permits the guest to place these materials in that workshop. It does not confer game-account Plus, a Plus badge, the shorter rename cooldown, cosmetic entitlements, save slots or paid quota. Test with `node --test workshop-access.test.js` before deploying. The three optional stock kinds (palette IDs 32-34) are heavy timber, thick plywood and wide steel; existing materials are unchanged.

@@ -24,7 +24,7 @@ namespace Freezer.Foundation
         Transform eyes, rightAim, leftAim;
         CharacterController walker;
         SiteObject held, leftHeld;
-        LineRenderer rayLine,leftMenuRay; bool leftMenuTrigger; UnityEngine.UI.Image spawnAimDot;
+        LineRenderer rayLine,leftMenuRay; bool leftMenuTrigger; UnityEngine.UI.Image primaryAimDot,leftAimDot; Sprite menuAimSprite;
         Camera view;
         SiteObject measuredPiece;
         int measuredCentimeters=-1;
@@ -158,7 +158,7 @@ namespace Freezer.Foundation
                 bool handTeleport=opticalTeleportInput||(teleportAiming&&teleportWasOptical);
                 var tpAim=handTeleport?leftAim:rightAim;
                 bool tracking=handTeleport?leftTracked:rightTracked;
-                if(!atTitle)teleportConsumed=HandleTeleport(teleportInput&&!IsMainMenuOpen(),tpAim,tracking);
+                if(!atTitle)teleportConsumed=HandleTeleport(teleportInput&&!IsMainMenuOpen()&&!WorkshopVehicleOccupied,tpAim,tracking);
                 if(!teleportAiming)teleportWasOptical=false;
                 if(!atTitle&&rightTracked&&!rightIsOptical&&!teleportConsumed&&(!IsMainMenuOpen()||SpawnPaletteOpen))HandleSnap(turn);
             }
@@ -194,9 +194,9 @@ namespace Freezer.Foundation
                 spawnPaletteShortcut=spawnButton;_handMenuPressed=menuButton;recallHeld=rec;
                 return;
             }
-            if(spawnButton&&!spawnPaletteShortcut){if(SpawnPaletteOpen)CloseSpawnPalette();else OpenSpawnPalette();}
+            if(spawnButton&&!spawnPaletteShortcut&&!WorkshopVehicleOccupied){if(SpawnPaletteOpen)CloseSpawnPalette();else OpenSpawnPalette();}
             spawnPaletteShortcut=spawnButton;
-            if(menuButton&&!_handMenuPressed){if(!SpawnPaletteOpen)ToggleMenuUI();}
+            if(menuButton&&!_handMenuPressed){if(!ExitWorkshopVehicle() && !SpawnPaletteOpen)ToggleMenuUI();}
             _handMenuPressed=menuButton;
             bool menuOpen=IsMainMenuOpen();
             ScrollUpdateHistory(move);
@@ -205,11 +205,12 @@ namespace Freezer.Foundation
             if(!atTitle && menuOpen && !SpawnPaletteOpen && menuButton)RecordWorkshopPractice("pause");
 
             if((menuOpen && !SpawnPaletteOpen)||teleportConsumed||(hardwareXR && menuMoveSpeed==0)){move=Vector2.zero;walkingVelocity=Vector3.zero;}
-            bool canChangeStance=!atTitle && (!menuOpen || SpawnPaletteOpen) && !teleportConsumed;
+            bool canChangeStance=!atTitle && (!menuOpen || SpawnPaletteOpen) && !teleportConsumed && !WorkshopVehicleOccupied;
             if(canChangeStance && jumpPressed)RecordWorkshopPractice("jump");
             UpdateJumpAndCrouch(canChangeStance&&jumpPressed,canChangeStance&&crouchPressed);
-            bool climbing=!teleportConsumed && TryClimbExpandedLadder(g,lg);
-            if(!climbing)MovePlayer(move,hardwareXR?Mathf.Clamp(menuMoveSpeed,.8f,3f):2.4f);
+            bool driving=StepWorkshopVehicle(move,menuOpen||teleportConsumed);
+            bool climbing=!driving && !teleportConsumed && TryClimbExpandedLadder(g,lg);
+            if(!driving && !climbing)MovePlayer(move,hardwareXR?Mathf.Clamp(menuMoveSpeed,.8f,3f):2.4f);
             UpdateExpandedBelt();
             if(!hardwareXR)
             {
@@ -229,9 +230,9 @@ namespace Freezer.Foundation
             var rightRay=new Ray(rightAim.position,rightAim.forward);
             var rightHit=rightTracked&&!teleportConsumed?(useLeftPointer?Aim(rightRay):mainHit):null;
             bool blueprintInput=UpdateBlueprintAim(rightHit,use&&!trigger,menuOpen||teleportConsumed);
+            bool vehicleInput=HandleWorkshopVehicleAim(rightHit,rightIsOptical?(g&&!rightGrip):(use&&!trigger),menuOpen||teleportConsumed);
             var leftHit=leftTracked&&!teleportConsumed?Aim(new Ray(leftAim.position,leftAim.forward)):null;
-            Vector3 palettePoint=default;
-            bool onPalette=SpawnPaletteOpen && pointerTracked && !teleportConsumed && TryAimAtSpawnPanel(ray,mainHit,out palettePoint);
+            bool onPalette=SpawnPaletteOpen && pointerTracked && !teleportConsumed && TryAimAtSpawnPanel(ray,mainHit,out _);
             bool rightOnPalette=onPalette && !useLeftPointer;
             if(SpawnPaletteOpen)UpdateSpawnGhost(rightHit,rightOnPalette);
             DrawExpandedTape(rightHit);
@@ -245,7 +246,7 @@ namespace Freezer.Foundation
             // A second free-hand pinch activates the right-hand tool without forcing an awkward
             // simultaneous thumb/index/middle pinch on a single hand.
             bool opticalUse=rightIsOptical&&held&&held.IsTool&&(rightMiddle||(leftIsOptical&&lg&&leftAction==null&&!leftInspects&&leftHeld==null));
-            if(!teleportConsumed && !blueprintInput)
+            if(!teleportConsumed && !blueprintInput && !vehicleInput && !WorkshopVehicleOccupied)
             {
                 bool rightRoll=ladderGrabHand==rightAnchor || (!menuOpen && !held && g && !rightGrip && (TrySurveyGrip(false,rightAnchor) || TryShutterGrip(false,rightAnchor,rightHit)));
                 bool leftRoll=ladderGrabHand==leftAnchor || (!menuOpen && !leftHeld && lg && !leftGrip && (TrySurveyGrip(true,leftAnchor) || TryShutterGrip(true,leftAnchor,leftHit)));
@@ -327,13 +328,14 @@ namespace Freezer.Foundation
             if(supplyMenu.Count>0&&Vector3.Distance(eyes.position,supplyPosition)>3.1f)CloseSupply();
             var tip=mainHit?.collider.GetComponentInParent<SiteAction>();
             onPalette=onPalette && SpawnPaletteOpen;
-            var end=onPalette?palettePoint-ray.direction*.001f:
+            bool onUi=TryAimAtUiPanel(ray,mainHit,out var uiPoint);
+            var end=onUi?uiPoint-ray.direction*.001f:
                 mainHit.HasValue?mainHit.Value.point:ray.GetPoint(UseDistance);
             rayLine.startColor=tip!=null?new Color(.37f,1f,.74f):new Color(.72f,.97f,1,1);
             rayLine.endColor=rayLine.startColor;
             if(SpawnPaletteOpen && spawnSelected && !onPalette){rayLine.startColor=rayLine.endColor=spawnGhostValid?new Color(.18f,.64f,1f):new Color(1f,.22f,.18f);}
             rayLine.enabled=pointerTracked&&!teleportConsumed&&(menuShowRay||menuOpen);
-            UpdateSpawnAimDot(onPalette && rayLine.enabled,palettePoint,rayLine.endColor);
+            UpdateMenuAimDot(ref primaryAimDot,onUi && rayLine.enabled && IsMainMenuOpen(),uiPoint,rayLine.endColor);
             if(rayLine.enabled)
             {
                 rayLine.SetPosition(0,ray.GetPoint(Mathf.Min(.06f,Vector3.Distance(ray.origin,end)*.4f)));
@@ -341,11 +343,14 @@ namespace Freezer.Foundation
             }
             leftMenuRay.enabled=hardwareXR && menuOpen && !SpawnPaletteOpen && rightTracked && leftTracked && !teleportConsumed;
             if(leftMenuRay.enabled){
-                var leftEnd=leftHit.HasValue?leftHit.Value.point:leftAim.position+leftAim.forward*UseDistance;
+                var leftRay=new Ray(leftAim.position,leftAim.forward);
+                bool leftUi=TryAimAtUiPanel(leftRay,leftHit,out var leftPoint);
+                var leftEnd=leftUi?leftPoint-leftRay.direction*.001f:leftHit.HasValue?leftHit.Value.point:leftRay.GetPoint(UseDistance);
                 leftMenuRay.startColor=leftMenuRay.endColor=leftAction?new Color(.37f,1f,.74f):new Color(.72f,.97f,1,1);
-                leftMenuRay.SetPosition(0,leftAim.position+leftAim.forward*.045f);
+                leftMenuRay.SetPosition(0,leftRay.GetPoint(Mathf.Min(.045f,Vector3.Distance(leftRay.origin,leftEnd)*.4f)));
                 leftMenuRay.SetPosition(1,leftEnd);
-            }
+                UpdateMenuAimDot(ref leftAimDot,leftUi,leftPoint,leftMenuRay.endColor);
+            }else UpdateMenuAimDot(ref leftAimDot,false,default,default);
             if(hardwareXR && menuOpen && !SpawnPaletteOpen && leftTracked && !leftIsOptical){
                 bool leftPressed=Digital(left,XR.CommonUsages.triggerButton) || Analog(left,XR.CommonUsages.trigger)>.60f;
                 if(leftPressed && !leftMenuTrigger && leftAction && leftAction.transform.IsChildOf(workMenu))Use(leftHit);
@@ -387,52 +392,73 @@ namespace Freezer.Foundation
             if(IsMainMenuOpen()){
                 var mainHit=rightTracked?Aim(new Ray(rightAim.position,rightAim.forward)):null;
                 var altHit=leftTracked?Aim(new Ray(leftAim.position,leftAim.forward)):null;
-                PaintTitleRay(rayLine,rightAim,rightTracked,mainHit);
-                PaintTitleRay(leftMenuRay,leftAim,leftTracked,altHit);
+                PaintTitleRay(rayLine,rightAim,rightTracked,mainHit,ref primaryAimDot);
+                PaintTitleRay(leftMenuRay,leftAim,leftTracked,altHit,ref leftAimDot);
                 if(rightSelect && mainHit.HasValue)Use(mainHit);
                 else if(leftSelect && altHit.HasValue)Use(altHit);
             }else{
-                rayLine.enabled=false;leftMenuRay.enabled=false;
+                rayLine.enabled=false;leftMenuRay.enabled=false;HideMenuAimDots();
             }
             // Consume the selected action on the frame it opens gameplay; an input
             // held while entering a world cannot also grab or fire a tool there.
             trigger=rightDown;leftMenuTrigger=leftDown;
             rightGrip=rightIsOptical&&rightDown;leftGrip=leftIsOptical&&leftDown;
-            if(!atTitle){rayLine.enabled=false;leftMenuRay.enabled=false;}
+            if(!atTitle){rayLine.enabled=false;leftMenuRay.enabled=false;HideMenuAimDots();}
         }
 
-        void PaintTitleRay(LineRenderer line,Transform pointer,bool tracked,RaycastHit? hit)
+        void PaintTitleRay(LineRenderer line,Transform pointer,bool tracked,RaycastHit? hit,ref UnityEngine.UI.Image dot)
         {
             line.enabled=tracked;
-            if(!tracked)return;
+            if(!tracked){UpdateMenuAimDot(ref dot,false,default,default);return;}
             var target=hit?.collider.GetComponentInParent<SiteAction>();
             line.startColor=line.endColor=target?new Color(1f,.76f,.35f):new Color(.72f,.93f,1f,.80f);
-            line.SetPosition(0,pointer.position+pointer.forward*.055f);
-            line.SetPosition(1,hit?.point ?? pointer.position+pointer.forward*.89f);
+            var ray=new Ray(pointer.position,pointer.forward);
+            bool onUi=TryAimAtUiPanel(ray,hit,out var point);
+            var end=onUi?point-ray.direction*.001f:hit?.point ?? ray.GetPoint(.89f);
+            line.SetPosition(0,ray.GetPoint(Mathf.Min(.055f,Vector3.Distance(ray.origin,end)*.4f)));
+            line.SetPosition(1,end);
+            UpdateMenuAimDot(ref dot,onUi,point,line.endColor);
         }
-        bool TryAimAtSpawnPanel(Ray ray,RaycastHit? hit,out Vector3 point)
+        bool TryAimAtSpawnPanel(Ray ray,RaycastHit? hit,out Vector3 point)=>TryAimAtUiSurface(ray,hit,menuPage,workMenu,out point);
+        bool TryAimAtUiPanel(Ray ray,RaycastHit? hit,out Vector3 point)
         {
             point=default;
-            if(!menuPage || !menuPage.gameObject.activeInHierarchy) return false;
-            var plane=new Plane(menuPage.forward,menuPage.position);
+            float nearest=float.PositiveInfinity;
+            if(IsMainMenuOpen() && TryAimAtUiSurface(ray,hit,menuAimSurface?menuAimSurface:menuPage,workMenu,out var main)){
+                point=main;nearest=(main-ray.origin).sqrMagnitude;
+            }
+            foreach(var supply in supplyMenu){
+                if(supply && supply.transform is RectTransform surface && TryAimAtUiSurface(ray,hit,surface,surface,out var candidate)){
+                    float distance=(candidate-ray.origin).sqrMagnitude;
+                    if(distance<nearest){point=candidate;nearest=distance;}
+                }
+            }
+            return !float.IsPositiveInfinity(nearest);
+        }
+        static bool TryAimAtUiSurface(Ray ray,RaycastHit? hit,RectTransform surface,Transform canvas,out Vector3 point)
+        {
+            point=default;
+            if(!surface || !surface.gameObject.activeInHierarchy) return false;
+            var plane=new Plane(surface.forward,surface.position);
             if(!plane.Raycast(ray,out float distance) || distance>UseDistance) return false;
             var candidate=ray.GetPoint(distance);
-            var local=menuPage.InverseTransformPoint(candidate);
-            if(!menuPage.rect.Contains(new Vector2(local.x,local.y)))return false;
-            if(hit.HasValue && hit.Value.distance<distance && !hit.Value.collider.transform.IsChildOf(workMenu))return false;
+            var local=surface.InverseTransformPoint(candidate);
+            if(!surface.rect.Contains(new Vector2(local.x,local.y)))return false;
+            if(hit.HasValue && hit.Value.distance<distance && !hit.Value.collider.transform.IsChildOf(canvas))return false;
             point=candidate;return true;
         }
 
-        void UpdateSpawnAimDot(bool visible,Vector3 point,Color color)
+        void HideMenuAimDots(){UpdateMenuAimDot(ref primaryAimDot,false,default,default);UpdateMenuAimDot(ref leftAimDot,false,default,default);}
+        void UpdateMenuAimDot(ref UnityEngine.UI.Image dot,bool visible,Vector3 point,Color color)
         {
-            if(!visible){
-                if(spawnAimDot)spawnAimDot.gameObject.SetActive(false);
-                return;
-            }
-            if(!spawnAimDot){
-                // A centered marker on the canvas, with no collider or UI input target.
-                var marker=UiRect(workMenu,"Spawn aim marker",0,0,14,14);
+            if(!visible){if(dot && dot.gameObject.activeSelf)dot.gameObject.SetActive(false);return;}
+            if(!dot){
+                var marker=UiRect(workMenu,"Controller aim marker",0,0,14,14);
                 marker.anchorMin=marker.anchorMax=marker.pivot=new Vector2(.5f,.5f);
+                dot=marker.gameObject.AddComponent<UnityEngine.UI.Image>();
+                dot.raycastTarget=false;
+            }
+            if(!menuAimSprite){
                 var texture=new Texture2D(24,24,TextureFormat.RGBA32,false);
                 texture.filterMode=FilterMode.Bilinear;texture.wrapMode=TextureWrapMode.Clamp;
                 var pixels=new Color32[24*24];
@@ -443,13 +469,12 @@ namespace Freezer.Foundation
                     pixels[y*24+x]=new Color32(value,value,value,alpha);
                 }
                 texture.SetPixels32(pixels);texture.Apply(false,true);
-                spawnAimDot=marker.gameObject.AddComponent<UnityEngine.UI.Image>();
-                spawnAimDot.sprite=Sprite.Create(texture,new Rect(0,0,24,24),new Vector2(.5f,.5f));
-                spawnAimDot.raycastTarget=false;
+                menuAimSprite=Sprite.Create(texture,new Rect(0,0,24,24),new Vector2(.5f,.5f));
             }
-            spawnAimDot.rectTransform.position=point;
-            spawnAimDot.color=color;
-            if(!spawnAimDot.gameObject.activeSelf)spawnAimDot.gameObject.SetActive(true);
+            if(dot.sprite!=menuAimSprite)dot.sprite=menuAimSprite;
+            dot.rectTransform.position=point;
+            dot.color=color;
+            if(!dot.gameObject.activeSelf)dot.gameObject.SetActive(true);
         }
 
         RaycastHit? Aim(Ray ray)
@@ -463,9 +488,13 @@ namespace Freezer.Foundation
                 if(item&&(item==held||item==leftHeld))continue;
                 nearest=hit;distance=hit.distance;
             }
+            // Blank panel areas must block tool/world selections behind the UI too.
+            if(nearest.HasValue && TryAimAtUiPanel(ray,nearest,out var screen) &&
+                (screen-ray.origin).sqrMagnitude+.00001f<nearest.Value.distance*nearest.Value.distance &&
+                (!nearest.Value.collider.GetComponentInParent<SiteAction>() || !uiHits.ContainsKey(nearest.Value.collider.GetComponentInParent<SiteAction>())))return null;
             return nearest;
         }
-        bool CanGrab(SiteObject o) => !CrewGuest && o && !(o.Stock==StockKind.Hinge && !o.IsTool && HasWorkshopHinge(o)) && o!=peerRackItem && o!=peerSaw && o!=held && o!=leftHeld && CanTakeFromSoil(o) && (o.IsTool||(o.Stock!=StockKind.Concrete && o.Stock!=StockKind.GravelPatch && o.Stock!=StockKind.SurveyStake))
+        bool CanGrab(SiteObject o) => !CrewGuest && o && CanLiftWorkshopMachine(o) && !(o.Stock==StockKind.Hinge && !o.IsTool && HasWorkshopHinge(o)) && o!=peerRackItem && o!=peerSaw && o!=held && o!=leftHeld && CanTakeFromSoil(o) && (o.IsTool||(o.Stock!=StockKind.Concrete && o.Stock!=StockKind.GravelPatch && o.Stock!=StockKind.SurveyStake))
                         && (o.IsTool||(CanTakeFastener(o) && CanLiftJoinedStock(o)));
         bool CanLiftJoinedStock(SiteObject start)=>!IsAssemblyFollower(start) && (!joints.Any(j=>j.A==start.Id||j.B==start.Id)||TryCollectAssembly(start,out _));
         bool TryCollectAssembly(SiteObject start,out List<SiteObject> group)
@@ -534,9 +563,10 @@ namespace Freezer.Foundation
             if(!o){sheetGrip.Item=null;return;}
             var position=aim.position+aim.forward*distance-aim.up*.03f;
             var rotation=aim.rotation;
+            if(TryRollWheelbarrow(o,aim,position))return;
             if(TryUpdateWorkshopHingeGrip(o,position))return;
             if(hardwareXR && TryUpdateContactCarry(o,aim,position))return;
-            if(hardwareXR && !o.IsTool && (o.Stock==StockKind.SheetSteel || o.Stock==StockKind.Plywood)){
+            if(hardwareXR && !o.IsTool && (o.Stock==StockKind.SheetSteel || o.Stock==StockKind.Plywood || o.Stock==StockKind.OSB)){
                 if(sheetGrip.Item!=o){
                     sheetGrip.Item=o;
                     var box=o.GetComponentInChildren<BoxCollider>();
@@ -548,7 +578,7 @@ namespace Freezer.Foundation
                 }
                 rotation*=sheetGrip.RelativeRotation;
                 position-=rotation*sheetGrip.LocalContact;
-                if(o.Stock==StockKind.Plywood)AssistWoodToBracketGrip(o,ref position,ref rotation);
+                if(IsTimberStock(o.Stock))AssistWoodToBracketGrip(o,ref position,ref rotation);
                 o.transform.SetPositionAndRotation(position,rotation);
                 UpdateAssemblyCarry(o);return;
             }
@@ -596,7 +626,7 @@ namespace Freezer.Foundation
             }
             if(b){b.Run?.Invoke();Feedback(.23f);return;}
             var target=hit.collider.GetComponentInParent<SiteObject>();
-            if(!IsMainMenuOpen() && (TryDeleteExpandedPlacement(target) || TryMeasureExpandedTape(hit) || TryUseWorkshopHinge(target,hit)))return;
+            if(!IsMainMenuOpen() && (TryDeleteExpandedPlacement(target) || TryUseWheelbarrow(hit) || TryMeasureExpandedTape(hit) || TryUseWorkshopHinge(target,hit)))return;
             if(!hardwareXR && !held && target && target.Stock==StockKind.SurveyStake){UseDesktopSurveyStake(target);return;}
             if(!held||!held.IsTool)return;
             if(!hardwareXR && held.Tool==ToolKind.Shovel&&(hit.collider is TerrainCollider || (target && !target.IsTool && target.Stock==StockKind.GravelPatch)))

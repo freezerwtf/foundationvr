@@ -63,7 +63,10 @@ namespace Freezer.Foundation
             // All layouts share the same hidden tool inventory.
             BuildPaletteTool(ToolKind.UtilityKnife,new(.95f,1.22f,6.28f));
             BuildPaletteTool(ToolKind.Screwdriver,new(1.18f,1.20f,6.40f));
+            BuildPaletteTool(ToolKind.SpiritLevel,new(1.05f,1.20f,6.23f));
             BuildPaletteTool(ToolKind.Paintbrush,new(1.43f,1.20f,6.40f));
+            BuildPaletteTool(ToolKind.MeasuringTape,new(.15f,1.21f,6.32f));
+            BuildPaletteTool(ToolKind.AngleGrinder,new(.42f,1.21f,6.32f));
         }
         void LightGarage()
         {

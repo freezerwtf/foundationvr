@@ -28,6 +28,7 @@ namespace Freezer.Foundation
 
         void ResetWorkshop()
         {
+            ExitWorkshopVehicle();
             ResetSurvey();ResetConcrete();SetShutterTravel(0);
             crewRevision++;Release(ref held);Release(ref leftHeld);Recall();CloseSupply();
             foreach(var tool in tools)if(tool && tool.PaletteManaged){tool.PaintCharge=0;tool.gameObject.SetActive(false);}

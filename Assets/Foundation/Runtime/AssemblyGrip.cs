@@ -4,7 +4,7 @@ namespace Freezer.Foundation
 {
  public sealed partial class FoundationWorld
  {
-  static bool IsTimberStock(StockKind k)=>k==StockKind.Timber || k==StockKind.Plywood;
+  static bool IsTimberStock(StockKind k)=>k==StockKind.Timber || k==StockKind.Plywood || k==StockKind.OSB;
   readonly Dictionary<SiteObject,List<(SiteObject item,Vector3 offset,Quaternion rot,bool collisions,RigidbodyInterpolation interpolation)>> assemblies=new();
   bool IsAssemblyFollower(SiteObject o)
   {

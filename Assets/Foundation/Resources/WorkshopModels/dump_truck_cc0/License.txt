@@ -1,0 +1,6 @@
+Generic tipper truck, earthworks, 4x2, 7 ton payload class by CadCraft, version 2.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+https://getcadcraft.com/library/item/generic-tipper-truck-earthworks-4x2-7-ton-payload-class
+https://getcadcraft.com/library/file/12479/item.json?dl=1
+Source cache SHA-256 0bcb60184b00fb2edf7c66b26f73d8065906e18e1a6191f4ed88767bde2abb26
+Converted from millimetres and separated moving parts. Truck uses an open game tray backing in place of a solid CAD envelope.

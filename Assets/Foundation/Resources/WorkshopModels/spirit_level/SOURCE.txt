@@ -1,0 +1,1 @@
+Grab3D Spirit Level, CC0. https://grab3d.com/models/tools/spirit-level/. Original FBX unchanged; source OBJ package supplied base color and normal maps. Runtime bubble indicators are derived from Unity gravity and change with tool tilt.

@@ -134,6 +134,10 @@ function createProfiles({ file, ownerProof, clock=Date.now, verifiedPlusForAccou
     return {...publicProfile(data),accountId:data.accountId,verifiedPlus:owner || paidUntil>now,
       plusExpiresAt:owner?0:paidUntil,plusBadgeOptIn:data.plusBadgeOptIn,nextRenameAt:data.renamedAt?data.renamedAt+cooldown(data):0};
   }
-  return {claim,rename,authenticate,publicProfile,privateProfile};
+  function workshopAccessMs(data) {
+    if (isOwner(data)) return 12_000;
+    return Math.max(0,Math.min(12_000,paidPlusUntil(data)-clock()));
+  }
+  return {claim,rename,authenticate,publicProfile,privateProfile,workshopAccessMs};
 }
 module.exports = { createProfiles, digest };

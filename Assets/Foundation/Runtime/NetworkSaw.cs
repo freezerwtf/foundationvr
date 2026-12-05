@@ -14,18 +14,28 @@ namespace Freezer.Foundation
         float peerSawDeadline,peerSawMoveTime,nextGuestSawSend,guestSawExpires;
         readonly HashSet<string> seenSawRequests=new();
 
+        SiteObject SawNearest(Vector3 hand,bool checkOwnership)
+        {
+            SiteObject nearest=null;float limit=.18f*.18f;
+            foreach(var saw in tools){
+                if(!saw || !saw.gameObject.activeInHierarchy || saw.Tool!=ToolKind.HandSaw || (checkOwnership && (saw==held || saw==leftHeld)))continue;
+                var c=saw.GetComponent<Collider>();if(!c)continue;
+                float distance=(c.ClosestPoint(hand)-hand).sqrMagnitude;
+                if(distance<=limit){nearest=saw;limit=distance;}
+            }
+            return nearest;
+        }
         bool GuestSawNear(Transform hand)
         {
             if(!CrewGuest || !authenticated || !crewEditor || !hand)return false;
-            var saw=tools.FirstOrDefault(t=>t && t.gameObject.activeInHierarchy && t.Tool==ToolKind.HandSaw);var c=saw?saw.GetComponent<Collider>():null;
-            return c && (c.ClosestPoint(hand.position)-hand.position).sqrMagnitude<=.18f*.18f;
+            return SawNearest(hand.position,false)!=null;
         }
 
         bool TryGuestSawGrab(Transform hand,RaycastHit? hit,bool left)
         {
             if(!CrewGuest || !authenticated || !crewEditor || (relay!=null && relayAwaitingSite) ||
                !string.IsNullOrEmpty(guestSawRequest) || (left?leftHeld:held))return false;
-            var saw=tools.FirstOrDefault(t=>t && t.gameObject.activeInHierarchy && t.Tool==ToolKind.HandSaw);
+            var saw=SawNearest(hand.position,false);
             var collider=saw?saw.GetComponent<Collider>():null;
             if(!collider || (collider.ClosestPoint(hand.position)-hand.position).sqrMagnitude>.18f*.18f)return false;
             if(!hardwareXR && (!hit.HasValue || hit.Value.collider.GetComponentInParent<SiteObject>()!=saw))return false;
@@ -40,7 +50,7 @@ namespace Freezer.Foundation
                CrewTime-peerRackPoseTime>1f || !Guid.TryParseExact(p.code,"N",out _)){CrewRejected++;return;}
             if(p.tool=="sawGrab"){
                 if(seenSawRequests.Contains(p.code)){if(peerSaw && peerSawRequest==p.code)pendingSawGrant=p.code;return;}
-                var saw=tools.FirstOrDefault(t=>t && t.gameObject.activeInHierarchy && t.Tool==ToolKind.HandSaw);var collider=saw?saw.GetComponent<Collider>():null;
+                var saw=SawNearest(p.point,true);var collider=saw?saw.GetComponent<Collider>():null;
                 bool tracked=p.left?peerRackLeftTracked:peerRackRightTracked;
                 Vector3 hand=p.left?peerRackLeft:peerRackRight;
                 if(seenSawRequests.Count>=128 || peerSaw || (peerRackItem && peerRackUsingLeft==p.left) || !saw || !collider || saw==held || saw==leftHeld ||
@@ -76,7 +86,7 @@ namespace Freezer.Foundation
         void GrantGuestSaw(Packet p)
         {
             if(p.code!=guestSawRequest || p.left!=guestSawLeft || !(guestSawLeft?leftGrip:rightGrip) || !authenticated || !crewEditor)return;
-            var saw=tools.FirstOrDefault(t=>t && t.gameObject.activeInHierarchy && t.Tool==ToolKind.HandSaw);
+            var saw=string.IsNullOrEmpty(p.token)?SawNearest((guestSawLeft?leftAnchor:rightAnchor).position,false):tools.FirstOrDefault(t=>t && t.gameObject.activeInHierarchy && t.Tool==ToolKind.HandSaw && t.Id==p.token);
             if(!saw || (guestSawLeft?leftHeld:held))return;
             guestSaw=saw;if(guestSawLeft)Take(saw,ref leftHeld);else Take(saw,ref held);
         }

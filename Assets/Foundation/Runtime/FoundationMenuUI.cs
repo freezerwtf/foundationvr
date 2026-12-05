@@ -23,7 +23,8 @@ namespace Freezer.Foundation
         readonly Dictionary<SiteAction, UiHit> uiHits = new();
         readonly List<SiteAction> pageHits = new();
         readonly RaycastHit[] menuPlacementHits = new RaycastHit[16];
-        RectTransform workMenu, menuPage, menuBottom, uiHud;
+        RectTransform workMenu, menuPage, menuBottom, uiHud, menuAimSurface;
+        float menuAimSurfaceArea;
         Text uiHudText, menuBottomText, menuOwnershipText;
         CanvasGroup hudVisibility;
         Font uiFont,docketType,bodyType;
@@ -218,6 +219,7 @@ namespace Freezer.Foundation
 
         void DrawMenuPage()
         {
+            menuAimSurface=null;menuAimSurfaceArea=0;
             DrawMenuPageContent();
             if(workMenu){
                 int layer=atTitle?31:5;
@@ -562,6 +564,10 @@ namespace Freezer.Foundation
         {
             var b=UiRect(parent,name,x,y,w,h).gameObject.AddComponent<Image>();
             b.color=shade;b.raycastTarget=false;
+            // Menus draw their plate with a large Fill; use its visible edges, not the invisible Canvas bounds.
+            if(parent==menuPage && w>=260 && h>=140 && shade.a>=.8f && w*h>menuAimSurfaceArea){
+                menuAimSurface=b.rectTransform;menuAimSurfaceArea=w*h;
+            }
             return b;
         }
 
