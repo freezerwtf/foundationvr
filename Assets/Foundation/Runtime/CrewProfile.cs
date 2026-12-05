@@ -9,13 +9,13 @@ namespace Freezer.Foundation
     public sealed partial class FoundationWorld
     {
         const string CrewNamePref="Foundation.Profile.Name", CrewKeyPref="Foundation.Profile.Key", CrewPendingPref="Foundation.Profile.Pending";
-        const string RelayVersionHelp="The multiplayer server is still on the older beta. Play offline for now, or try again later.";
-        const string RelayUnavailableHelp="The online server could not be reached. Check your connection, try again, or play offline.";
+        const string RelayVersionHelp="The multiplayer server is still on the older beta. Try again after the server is updated.";
+        const string RelayUnavailableHelp="The online server could not be reached. Check your connection and try again.";
         float crewRelayUpgradeUntil;
         bool CrewRelayNeedsUpgrade=>CrewTime<crewRelayUpgradeUntil;
         string crewPlayerName="",crewPlayerKey="",crewNameInput="",crewProfileMessage="";
         string remotePlayerName="";
-        bool crewProfileLoaded,crewProfileOpen,crewProfileSkipped,crewReturnToJoin,remoteOwnerBadge,remoteStaffBadge;
+        bool crewProfileLoaded,crewProfileOpen,crewLookupMissing,crewReturnToJoin,remoteOwnerBadge,remoteStaffBadge;
         int crewShirt,crewPants,remoteShirt,remotePants;
         RelayWire crewProfileWire;
         bool crewProfileSent,crewRecovering,crewRenaming,crewVerificationSent,crewVerifiedOwner,crewVerifiedPlus,crewPlusBadgeOptIn;
@@ -59,14 +59,44 @@ namespace Freezer.Foundation
             return BitConverter.ToString(secret).Replace("-","");
         }
         string pendingCrewSecret="";
+        bool CrewTitleTestBypass
+        {
+            get {
+#if FOUNDATION_CREW_TEST
+                return !string.IsNullOrEmpty(crewTestSide);
+#else
+                return false;
+#endif
+            }
+        }
+        bool CrewProfileVerifiedForPlay => CrewTitleTestBypass ||
+            (SafeCrewName(crewPlayerName) && SafeCrewCredential(crewPlayerKey) && CrewTime<crewVerificationValidUntil &&
+             Application.internetReachability!=NetworkReachability.NotReachable);
+        bool RequireCrewProfileForTitleWorld()
+        {
+            if(!atTitle || CrewProfileVerifiedForPlay)return true;
+            menuTab=0;DrawMenuPage();return false;
+        }
         bool EnsureCrewProfileOnTitle()
         {
             LoadCrewProfile();
-#if FOUNDATION_CREW_TEST
-            if(!string.IsNullOrEmpty(crewTestSide))return false;
-#endif
-            if(crewPlayerName.Length>0 || crewProfileSkipped)return false;
-            DrawCrewProfile();return true;
+            if(CrewProfileVerifiedForPlay)return false;
+            if(crewLookupMissing || !SafeCrewName(crewPlayerName) || !SafeCrewCredential(crewPlayerKey)){
+                DrawCrewProfile();return true;
+            }
+            Fill(menuPage,"Connection card",105,72,590,295,UiInk);
+            Label(menuPage,"Online heading","Connect to Foundation",130,92,545,54,32,UiCream,FontStyle.Bold);
+            string status=Application.internetReachability==NetworkReachability.NotReachable
+                ?"Connect your headset to the internet to verify your username."
+                : crewVerificationWire!=null?"Verifying "+crewPlayerName+"…"
+                : !string.IsNullOrEmpty(crewProfileMessage)?crewProfileMessage:
+                "Your username must be verified online before you enter a world.";
+            Label(menuPage,"Online status",status,130,153,530,86,19,UiMute);
+            if(crewVerificationWire==null)UiButton(menuPage,"RETRY PROFILE",130,260,247,47,()=>{
+                crewVerifyAt=CrewTime;crewProfileMessage="";TickCrewVerification();DrawMenuPage();
+            },true,display:"Retry connection");
+            UiButton(menuPage,"EXIT",436,260,224,47,Application.Quit,display:"Exit");
+            return true;
         }
         void OpenCrewProfile()=>OpenCrewProfilePage();
         void OpenCrewProfilePage(bool returnToJoin=false)
@@ -78,7 +108,7 @@ namespace Freezer.Foundation
         void CloseCrewProfile(bool back)
         {
             crewProfileWire?.Dispose();crewProfileWire=null;pendingCrewSecret="";
-            crewProfileOpen=false;crewProfileSkipped=back;crewRecovering=false;crewRenaming=false;
+            crewProfileOpen=false;crewRecovering=false;crewRenaming=false;
             menuTab=crewReturnToJoin && !back?8:0;crewReturnToJoin=false;DrawMenuPage();
         }
         void BeginCrewRename()
@@ -127,7 +157,7 @@ namespace Freezer.Foundation
             TickCrewVerification();
             if(crewProfileWire==null)return;
             try{
-                if(CrewTime>crewProfileUntil)throw new TimeoutException("Could not reach the profile service. Try again or continue offline.");
+                if(CrewTime>crewProfileUntil)throw new TimeoutException("Could not reach the profile service.");
                 if(!crewProfileSent){
                     if(!crewProfileWire.Connect.IsCompleted)return;
                     crewProfileWire.Connect.GetAwaiter().GetResult();
@@ -136,7 +166,7 @@ namespace Freezer.Foundation
                     crewProfileSent=true;
                 }
                 string raw=crewProfileWire.Read();
-                if(raw==null){if(crewProfileWire.Failure!=null)throw new IOException("Profile service is unavailable.");return;}
+                if(raw==null){if(crewProfileWire.Failure!=null)throw crewProfileWire.Failure;return;}
                 var msg=JsonUtility.FromJson<RelayMessage>(raw);
                 if(msg!=null && msg.type=="error")throw new ProfileRequestRejected(msg.message);
                 if(msg==null || msg.type!="profile" || !SafeCrewName(msg.playerName) || !SafeCrewAccountId(msg.accountId))throw new IOException("Invalid profile response.");
@@ -186,7 +216,7 @@ namespace Freezer.Foundation
         void ApplyCrewEntitlement(RelayMessage msg)
         {
             // This method is only used for a private response to a profile credential on the relay, not game payloads.
-            crewRelayUpgradeUntil=0;crewPlayerName=msg.playerName;crewNextRenameAt=msg.nextRenameAt;crewPlusBadgeOptIn=msg.plusBadgeOptIn;
+            crewLookupMissing=false;crewProfileMessage="";crewRelayUpgradeUntil=0;crewPlayerName=msg.playerName;crewNextRenameAt=msg.nextRenameAt;crewPlusBadgeOptIn=msg.plusBadgeOptIn;
             crewVerifiedOwner=msg.ownerBadge;crewVerifiedPlus=msg.verifiedPlus;crewVerifiedStaff=msg.staffBadge;
             crewVerificationValidUntil=CrewTime+150f;
             long remaining=msg.plusExpiresAt-DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -199,12 +229,12 @@ namespace Freezer.Foundation
         }
         void TickCrewVerification()
         {
-            if(!crewProfileLoaded || string.IsNullOrEmpty(crewPlayerKey))return;
+            if(!crewProfileLoaded || crewLookupMissing || string.IsNullOrEmpty(crewPlayerKey))return;
             if(Application.internetReachability==NetworkReachability.NotReachable){
-                bool formerStaff=crewVerifiedStaff;
-                crewVerifiedStaff=false;
+                bool wasVerified=crewVerificationValidUntil>CrewTime;
+                InvalidateCrewEntitlement();
                 crewVerificationWire?.Dispose();crewVerificationWire=null;crewVerifyAt=CrewTime;
-                if(formerStaff && IsMainMenuOpen())DrawMenuPage();
+                if(wasVerified && IsMainMenuOpen())DrawMenuPage();
                 return;
             }
             if(crewVerificationWire==null){
@@ -223,24 +253,31 @@ namespace Freezer.Foundation
                     if(!crewVerificationWire.Send(JsonUtility.ToJson(new RelayMessage{type="profile",version=2,operation="lookup",key=crewPlayerKey})))throw new IOException();
                     crewVerificationSent=true;
                 }
-                var raw=crewVerificationWire.Read();if(raw==null)return;
+                var raw=crewVerificationWire.Read();
+                if(raw==null){if(crewVerificationWire.Failure!=null)throw crewVerificationWire.Failure;return;}
                 var msg=JsonUtility.FromJson<RelayMessage>(raw);
+                if(msg!=null && msg.type=="error")throw new ProfileRequestRejected(msg.message);
                 if(msg==null || msg.type!="profile" || !SafeCrewName(msg.playerName) || !SafeCrewAccountId(msg.accountId))throw new IOException();
+                bool wasVerified=CrewProfileVerifiedForPlay;
                 string previous=crewPlayerName;bool oldOwner=IsVerifiedFoundationOwner,oldPlus=IsVerifiedFoundationPlus,oldStaff=IsVerifiedFoundationStaff;
                 ApplyCrewEntitlement(msg);
                 if(saveDirectory==null && previous!=crewPlayerName){
                     PlayerPrefs.SetString(CrewNamePref,crewPlayerName);PlayerPrefs.Save();
                 }
                 crewVerificationWire.Dispose();crewVerificationWire=null;
-                if(IsMainMenuOpen() && (crewProfileOpen || oldOwner!=IsVerifiedFoundationOwner || oldPlus!=IsVerifiedFoundationPlus || oldStaff!=IsVerifiedFoundationStaff))DrawMenuPage();
+                if(IsMainMenuOpen() && (atTitle && !wasVerified || crewProfileOpen || oldOwner!=IsVerifiedFoundationOwner || oldPlus!=IsVerifiedFoundationPlus || oldStaff!=IsVerifiedFoundationStaff))DrawMenuPage();
             }catch(Exception e){
                 bool formerStaff=crewVerifiedStaff;
                 InvalidateCrewEntitlement();
                 if(RelayWire.IsVersionMismatch(e)){
-                    NoteRelayVersionMismatch();if(crewProfileOpen)crewProfileMessage=RelayVersionHelp;
-                }else crewVerifyAt=CrewTime+45f;
+                    NoteRelayVersionMismatch();crewProfileMessage=RelayVersionHelp;
+                }else{
+                    crewVerifyAt=CrewTime+45f;
+                    crewLookupMissing=e is ProfileRequestRejected missing && missing.ServerMessage.StartsWith("Profile not found",StringComparison.Ordinal);
+                    crewProfileMessage=crewLookupMissing?"This headset has no active online profile. Choose a username to continue.":RelayUnavailableHelp;
+                }
                 crewVerificationWire.Dispose();crewVerificationWire=null;
-                if(IsMainMenuOpen() && (crewProfileOpen || formerStaff))DrawMenuPage();
+                if(IsMainMenuOpen() && (atTitle || crewProfileOpen || formerStaff))DrawMenuPage();
             }
         }
         static bool SafeCrewAccountId(string id)=>id!=null && id.Length==32 && id.All(c=>(c>='0'&&c<='9')||(c>='a'&&c<='f'));
@@ -287,10 +324,13 @@ namespace Freezer.Foundation
         void DrawCrewProfile()
         {
             Fill(menuPage,"Profile background",0,0,800,438,UiInk);
-            Label(menuPage,"Profile heading",crewRenaming?"Change username":crewPlayerName.Length==0?"Choose a player name":"Player profile",24,14,565,56,31,UiCream,FontStyle.Bold);
-            UiButton(menuPage,"PROFILE BACK",629,22,146,46,()=>{if(crewRenaming)CancelCrewRename();else CloseCrewProfile(true);},
-                display:crewPlayerName.Length==0?"Play offline":"Back");
-            if(crewPlayerName.Length>0 && !crewRenaming){
+            bool choosingName=crewLookupMissing || !SafeCrewName(crewPlayerName) || !SafeCrewCredential(crewPlayerKey);
+            Label(menuPage,"Profile heading",crewRenaming?"Change username":choosingName?"Choose a player name":"Player profile",24,14,565,56,31,UiCream,FontStyle.Bold);
+            if(crewRenaming || (!atTitle || !choosingName && CrewProfileVerifiedForPlay) && crewProfileOpen)
+                UiButton(menuPage,"PROFILE BACK",629,22,146,46,()=>{if(crewRenaming)CancelCrewRename();else CloseCrewProfile(true);},display:"Back");
+            else if(atTitle && choosingName)
+                UiButton(menuPage,"EXIT",629,22,146,46,Application.Quit,display:"Exit");
+            if(!choosingName && !crewRenaming){
                 Label(menuPage,"Profile name",LocalCrewLabel,24,86,750,50,26,UiCream);
                 Label(menuPage,"Profile colour help","Change how your character appears to other players.",24,140,746,44,18,UiMute);
                 DrawCrewColours();

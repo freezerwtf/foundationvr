@@ -96,6 +96,7 @@ namespace Freezer.Foundation
         }
         void BeginWorkshopPractice()
         {
+            if(!RequireCrewProfileForTitleWorld())return;
             workshopPracticeLesson=0;workshopPracticeActive=true;StartNewWorld();ShowWorkshopPracticeStatus();
         }
         void RecordWorkshopPractice(string action)

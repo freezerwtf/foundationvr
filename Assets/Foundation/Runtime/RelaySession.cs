@@ -38,7 +38,7 @@ namespace Freezer.Foundation
         }
         void BeginRelay(bool host,string invite="",bool resume=false)
         {
-            if(relay!=null || listener!=null || CrewGuest || workshopPracticeActive)return;
+            if(relay!=null || listener!=null || CrewGuest || workshopPracticeActive || !RequireCrewProfileForTitleWorld())return;
             if(host && !resume)relayToken="";
             if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var address) ||
                 !(address.Scheme=="wss" || (address.Scheme=="ws" && address.IsLoopback))) {

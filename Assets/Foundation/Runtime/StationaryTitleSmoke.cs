@@ -48,12 +48,11 @@ namespace Freezer.Foundation
             leftAim.SetPositionAndRotation(eyes.position,Quaternion.LookRotation(back-eyes.position));
             UpdateStationaryTitle(Vector2.zero,false,true,false,true);
             Require(menuTab==0 && leftMenuRay.enabled && !rayLine.enabled,"Left title pointer could not return from height calibration");
-            bool wasSkipped=crewProfileSkipped;
             OpenCrewProfilePage();
             Require(stationaryTitleBackdrop.gameObject.activeSelf && view.cullingMask==StationaryTitleMask,
                 "Username setup lost the stationary title scenery");
+            Require(!get("PROFILE BACK") || CrewProfileVerifiedForPlay,"Unverified title showed a bypass");
             CloseCrewProfile(true);
-            crewProfileSkipped=wasSkipped;
             hardwareXR=previousHardware;poseReady=previousPose;titleFitConfirmed=previousFit;rightTracked=previousRight;leftTracked=previousLeft;
             eyes.rotation=eye;
             atTitle=false;ShowTitleScene(false);

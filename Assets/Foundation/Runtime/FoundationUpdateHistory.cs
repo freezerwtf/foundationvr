@@ -21,6 +21,7 @@ namespace Freezer.Foundation
 
         // Match recorded builds. An internal build is not a public or private-beta release.
         static readonly HistoryRelease[] FoundationHistory={
+            new("0.10.3","Quest playtest", "Online username verification before opening or joining a world.", "The Play offline shortcut from username setup.", "", "Clear retry and recovery when the online profile check fails."),
             new("0.10.2","Quest playtest", "A 3D workshop backdrop for startup menus and complimentary in-game extras for approved Staff accounts.",
                 "The experimental shed and the startup studio-code prompt.",
                 "Grinding and welding can leave marks on a single piece of metal. The shop shows a catalogue preview when checkout is not enabled.",

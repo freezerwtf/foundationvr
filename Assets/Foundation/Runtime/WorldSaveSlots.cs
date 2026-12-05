@@ -96,6 +96,7 @@ namespace Freezer.Foundation
 
         void StartNewWorld()
         {
+            if(!RequireCrewProfileForTitleWorld())return;
             if(CrewGuest)CloseCrew(true);
             if(Hosting)CloseCrew(false);
             ClearWorldAutosave();
@@ -109,6 +110,7 @@ namespace Freezer.Foundation
 
         void OpenTitleSlot(int slot,bool backup=false)
         {
+            if(!RequireCrewProfileForTitleWorld())return;
             if(!ReadWorkshop(slot,backup)){AlertMenu(notice);return;}
             if(atTitle)EnterSavedOrNewWorld();
             else GoToPausePage();
