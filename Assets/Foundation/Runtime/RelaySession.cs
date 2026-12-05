@@ -42,7 +42,7 @@ namespace Freezer.Foundation
             if(host && !resume)relayToken="";
             if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var address) ||
                 !(address.Scheme=="wss" || (address.Scheme=="ws" && address.IsLoopback))) {
-                relayError="Online service is not configured.";DrawMenuPage();return;
+                relayError="This build has no multiplayer server configured.";DrawMenuPage();return;
             }
             if(!host){ownSite=CaptureWorkshop();ownLights=lit;ownShutter=shutterPanel.activeSelf;}
             relayHost=host;lastRelayHost=host;relayCode=invite;relayHandshake=false;relayReady=false;relayError="";
@@ -177,15 +177,16 @@ namespace Freezer.Foundation
                 }
             }catch(Exception e){
                 bool restore=!relayHost, upgrade=RelayWire.IsVersionMismatch(e);
+                bool connected=relayReady && relayDeadline<=0;
                 if(upgrade){NoteRelayVersionMismatch();relayError=RelayVersionHelp;}
-                else if(string.IsNullOrEmpty(relayError))relayError="Online connection ended. Your offline world is still available.";
+                else if(string.IsNullOrEmpty(relayError))relayError=RelayWire.ExplainFailure(e,"multiplayer server",Application.internetReachability!=NetworkReachability.NotReachable,connected);
                 CloseCrew(restore);
                 if(!restore && CrewProtocol>=2 && !atTitle && !workshopPracticeActive){
                     crewAutoPending=true;relayRetries=Mathf.Min(3,relayRetries+1);
                     crewAutoAt=Mathf.Max(CrewTime+15*relayRetries,crewRelayUpgradeUntil);
-                    if(relayRetries==1)Tell(upgrade?RelayVersionHelp:"Online connection lost. Your world can still be played offline.");
+                    if(relayRetries==1)Tell(relayError+" Your current world stays open.");
                 }else AlertMenu(relayError);
-                Debug.Log("[Foundation] Relay ended: "+e.GetType().Name);
+                Debug.Log("[Foundation] Multiplayer connection: "+e.GetType().Name);
             }
         }
         void RelayModerate(string action)

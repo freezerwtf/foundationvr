@@ -41,7 +41,6 @@ namespace Freezer.Foundation
         }
         void DrawTitle()
         {
-            if(!introComplete){DrawStudioIntro();return;}
             if(hardwareXR && !titleFitConfirmed){DrawHeight();return;}
             if(EnsureCrewProfileOnTitle())return;
             // The real workshop vignette fills the background; keep only the central menu card opaque.

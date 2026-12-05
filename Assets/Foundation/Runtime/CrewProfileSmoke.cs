@@ -12,7 +12,6 @@ namespace Freezer.Foundation
     {
         IEnumerator CrewProfileFixture(string name)
         {
-            if(!introComplete){introComplete=true;DrawMenuPage();}
             OpenCrewProfilePage();foreach(char c in name.ToUpperInvariant())Press("PROFILE KEY "+c);
             Press("SAVE PROFILE");
             yield return Await(()=>crewPlayerName==name && crewPlayerKey.Length>0 && menuTab==0,"profile saved");

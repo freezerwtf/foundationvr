@@ -49,6 +49,7 @@ namespace Freezer.Foundation
         bool commerceInitialized, commerceBusy, commerceWardrobe, commercePlatformReady;
         int commerceGeneration;
         bool commerceWasOffline;
+        int commerceCardPage;
         float commerceFreshUntil, commerceDeadline, commerceNextRefresh, wardrobeNextCheck;
         string commerceStatus = "Store not available in this build.";
         int equippedShirt = -1, equippedPants = -1, equippedGloves = -1;
@@ -142,6 +143,7 @@ namespace Freezer.Foundation
         {
             menuTab = FoundationShopPage;
             commerceWardrobe = false;
+            commerceCardPage = 0;
             wardrobeConfirmPreset=-1;wardrobeStatus="";
             DrawMenuPage();
             if (!CommerceVerified && !commerceBusy) RefreshFoundationCommerce();
@@ -218,24 +220,35 @@ namespace Freezer.Foundation
 
             bool preview = commerceConfig == null;
             bool offline = Application.internetReachability == NetworkReachability.NotReachable;
-            bool showOffers = !preview && !offline && CommerceVerified && !commerceBusy;
             Label(menuPage,"Foundation store disclaimer",preview ? "Catalogue preview  /  No purchases in this build" :
-                "Optional extras. Building materials, free colours, multiplayer and saves stay free.",24,60,751,28,15,UiMute);
-            for (int item = 0; item < CommerceNames.Length; item++)
+                "Optional extras for your wardrobe and workshop.",24,61,750,28,17,UiMute);
+            var entries = new List<int>(CommerceNames.Length);
+            foreach (int item in CommerceCardOrder)
+                if (preview || OwnsFoundationCollection(item) || MayDisplayCheckout(item,out _))
+                    entries.Add(item);
+            int pages = Mathf.Max(1,(entries.Count+1)/2);
+            commerceCardPage = Mathf.Clamp(commerceCardPage,0,pages-1);
+            if (entries.Count == 0)
             {
-                int choice = item, y = 88 + 41 * item;
-                Fill(menuPage,"Offer row",24,y,751,37,new Color32(28,33,38,255));
-                Label(menuPage,"Offer name",CommerceNames[item],34,y+1,530,19,16,UiCream,FontStyle.Bold);
-                Label(menuPage,"Offer details",CommerceDescriptions[item],34,y+18,548,18,12,UiMute);
-                if (MayDisplayCheckout(choice,out var offer))
-                    UiButton(menuPage,"FOUNDATION BUY "+choice,583,y+2,181,33,()=>BuyFoundationOffer(choice),true,true,
-                        display:item==CommercePlus?offer.price+" / month":offer.price);
-                else if (OwnsFoundationCollection(item) || (showOffers && commerceState.products.Count > 0))
-                {
-                    string state = OwnsFoundationCollection(item) ? (IsVerifiedFoundationOwner?"Studio access":IsVerifiedFoundationStaff?"Staff access":item==CommercePlus?"Active":"Owned") :
-                        (item==3 && OwnedPacks()>0?"Own parts separately":"Not offered");
-                    Label(menuPage,"Offer status",state,580,y+2,184,32,15,UiMute,FontStyle.Normal,TextAnchor.MiddleCenter);
-                }
+                Fill(menuPage,"Store information panel",24,100,752,217,new Color32(28,33,38,255));
+                Label(menuPage,"Store state",offline ? "You're offline" : commerceBusy ? "Connecting to Meta" : "No offers to show",
+                    45,125,710,52,28,UiCream,FontStyle.Bold);
+                Label(menuPage,"Store help","The free wardrobe and workshop are still available.",45,182,710,36,18,UiMute);
+            }
+            else
+            {
+                int row = commerceCardPage*2;
+                DrawCommerceCard(entries[row],24);
+                if(row+1<entries.Count)DrawCommerceCard(entries[row+1],409);
+            }
+            if(pages>1)
+            {
+                if(commerceCardPage>0)UiButton(menuPage,"STORE PREVIOUS",24,338,140,38,
+                    ()=>{commerceCardPage--;DrawMenuPage();},display:"Previous");
+                Label(menuPage,"Store page","Page "+(commerceCardPage+1)+" of "+pages,172,339,456,36,16,UiMute,
+                    FontStyle.Normal,TextAnchor.MiddleCenter);
+                if(commerceCardPage+1<pages)UiButton(menuPage,"STORE NEXT",636,338,140,38,
+                    ()=>{commerceCardPage++;DrawMenuPage();},display:"Next");
             }
             string feedback = IsVerifiedFoundationOwner ? "Verified studio account: all extras included." :
                 IsVerifiedFoundationStaff ? "Verified staff account: all in-game extras included." :
@@ -244,6 +257,45 @@ namespace Freezer.Foundation
             Label(menuPage,"Store feedback",feedback,25,379,550,46,15,UiMute);
             if (!preview && !offline && !commerceBusy && !IsVerifiedFoundationOwner && !IsVerifiedFoundationStaff)
                 UiButton(menuPage,"FOUNDATION RESTORE",580,384,185,34,RestoreFoundationCommerce,display:"Restore purchases");
+        }
+
+        static readonly int[] CommerceCardOrder={3,6,0,1,2,4,5};
+        static readonly string[] CommerceCardBadges={"SHIRTS","TROUSERS","GLOVES","COMPLETE SET","MATCHING SET","MATCHING SET","MEMBERSHIP"};
+        // These are the textures used on the in-game apparel, not stock photos of unrelated products.
+        static readonly int[][] CommerceArt={
+            new[]{0,1,0,2,0,3}, new[]{1,1,1,2,1,5}, new[]{2,1,2,2,2,3}, new[]{0,1,1,2,2,2},
+            new[]{0,4,1,3,0,6}, new[]{0,7,1,4,0,8}, Array.Empty<int>()
+        };
+
+        void DrawCommerceCard(int item,int x)
+        {
+            Fill(menuPage,"Collection card",x,99,367,229,new Color32(29,34,39,255));
+            Fill(menuPage,"Collection artwork backing",x+1,100,365,78,new Color32(39,47,54,255));
+            var pairs=CommerceArt[item];
+            for(int pair=0;pair<pairs.Length/2;pair++)
+            {
+                int i=pair*2;
+                var texture=FoundationFabric.WardrobeTexture(pairs[i],pairs[i+1]);
+                if(!texture)continue;
+                var art=UiRect(menuPage,"Collection fabric image",x+1+pair*122,100,121,78).gameObject.AddComponent<UnityEngine.UI.RawImage>();
+                art.texture=texture;
+                art.uvRect=new Rect(.10f,.20f,.8f,.60f);
+                art.raycastTarget=false;
+            }
+            Fill(menuPage,"Collection badge backing",x+13,111,146,25,UiInk);
+            Label(menuPage,"Collection feature",CommerceCardBadges[item],x+20,111,130,25,13,UiCream,FontStyle.Bold);
+            if(item==CommercePlus)
+                Label(menuPage,"Plus artwork caption","Workshop upgrades",x+21,137,330,32,22,UiCream,FontStyle.Bold);
+            Label(menuPage,"Collection name",CommerceNames[item],x+15,185,337,31,23,UiCream,FontStyle.Bold);
+            Label(menuPage,"Collection description",CommerceDescriptions[item],x+15,217,337,51,17,UiMute);
+            if(MayDisplayCheckout(item,out var offer))
+                UiButton(menuPage,"FOUNDATION BUY "+item,x+15,274,337,43,()=>BuyFoundationOffer(item),true,true,
+                    display:item==CommercePlus?offer.price+" / month":offer.price);
+            else if(OwnsFoundationCollection(item))
+            {
+                string badge=IsVerifiedFoundationOwner?"Studio access":IsVerifiedFoundationStaff?"Staff access":item==CommercePlus?"Active":"Owned";
+                Label(menuPage,"Collection ownership",badge,x+15,276,337,39,17,UiCream,FontStyle.Bold);
+            }
         }
 
         static readonly string[][] FoundationWardrobeNames = {

@@ -1,39 +1,8 @@
 using UnityEngine;
-using UnityEngine.UI;
 namespace Freezer.Foundation
 {
     public sealed partial class FoundationWorld
     {
-#if FOUNDATION_CREW_TEST
-        bool introComplete=true;
-#else
-        bool introComplete;
-#endif
-        float introStart=-1;
-        RectTransform introSweep;
-        CanvasGroup introWords;
-        const float IntroDuration=5f;
-        void DrawStudioIntro()
-        {
-            Fill(menuPage,"Studio intro background",-520,-310,1840,1120,new Color32(18,23,24,255));
-            var card=UiRect(menuPage,"Studio title",90,95,620,250);
-            introWords=card.gameObject.AddComponent<CanvasGroup>();introWords.alpha=0;introWords.blocksRaycasts=false;
-            Label(card,"Foundation title","FOUNDATION",0,45,620,83,62,UiCream,FontStyle.Bold,TextAnchor.MiddleCenter);
-            Label(card,"Freezer credit","Made by Freezer.wtf",0,129,620,44,24,UiMute,FontStyle.Normal,TextAnchor.MiddleCenter);
-            Fill(card,"Track",165,193,290,4,UiLine);
-            introSweep=Fill(card,"Sweep",165,193,1,4,UiGold).rectTransform;
-        }
-        void UpdateStudioIntro()
-        {
-            if(introComplete || !atTitle || !IsMainMenuOpen() || (hardwareXR&&!poseReady))return;
-            if(introStart<0)introStart=Time.unscaledTime;
-            float t=Mathf.Clamp01((Time.unscaledTime-introStart)/IntroDuration);
-            if(introWords)introWords.alpha=Mathf.SmoothStep(0,1,t*5f)*Mathf.SmoothStep(0,1,(1-t)*5f);
-            if(introSweep)introSweep.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,290f*t);
-            if(t<1)return;
-            introComplete=true;DrawMenuPage();
-        }
-
         AudioSource impactSpeaker,drillSpeaker;
         AudioClip hammerImpact,sawDrag;
         readonly RaycastHit[] heldToolCasts=new RaycastHit[64];

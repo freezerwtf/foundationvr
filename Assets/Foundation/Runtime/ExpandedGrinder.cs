@@ -11,7 +11,12 @@ namespace Freezer.Foundation
         float grinderContactSeconds,grinderNextSpark,grinderNextFeedback;
         ParticleSystem grinderSparks;
         Material grinderDiscMaterial,grinderScuffMaterial;
-        Mesh grinderScuffMesh;
+        Mesh grinderScuffMesh,grinderIndexMesh;
+        Material grinderIndexMaterial;
+        SiteObject poweredGrinder;
+        Transform spinningGrinderDisc;
+        AudioSource grinderMotor,grinderLoad;
+        bool grinderTouching;
         readonly GameObject[] grinderScuffs=new GameObject[96];
         SiteObject grinderScuffOwner;
         Vector3 grinderLastScuff;
@@ -32,6 +37,7 @@ namespace Freezer.Foundation
             disc.transform.localScale=new(.115f,.003f,.115f);
             var dummy=disc.GetComponent<Collider>();dummy.enabled=false;Destroy(dummy);
             disc.GetComponent<Renderer>().sharedMaterial=grinderDiscMaterial;
+            AddGrinderDiscIndices(disc.transform);
             var shield=new GameObject("Disc guard");shield.transform.SetParent(spindle,false);
             var solid=shield.AddComponent<MeshFilter>();
             var vertices=new Vector3[40];var triangles=new int[114];
@@ -51,9 +57,13 @@ namespace Freezer.Foundation
         void UpdateExpandedGrinder(SiteObject tool,bool powered,float dt)
         {
             if(!tool || !tool.IsTool || tool.Tool!=ToolKind.AngleGrinder || !tool.WorkingTip || !powered || CrewGuest){
-                grinderWorkpiece=null;grinderContactSeconds=0;return;
+                StopExpandedGrinder();return;
             }
             var disc=tool.WorkingTip;Vector3 position=disc.position;
+            if(poweredGrinder!=tool){
+                StopExpandedGrinder();poweredGrinder=tool;
+                spinningGrinderDisc=disc.Find("Abrasive disc");
+            }
             int count=Physics.OverlapSphereNonAlloc(position,.075f,grinderContactHits,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
             SiteObject piece=null;Vector3 surface=default;float nearest=.1f;
             for(int i=0;i<count;i++){
@@ -65,6 +75,7 @@ namespace Freezer.Foundation
                 if(depth>.029f || distance>.061f || distance>nearest)continue;
                 nearest=distance;surface=p;piece=item;
             }
+            UpdateGrinderDrive(position,piece!=null,dt);
             if(!piece){grinderWorkpiece=null;grinderContactSeconds=0;return;}
             if(Time.unscaledTime>=grinderNextSpark){grinderNextSpark=Time.unscaledTime+.075f;EmitExpandedGrinderSparks(surface,disc.forward);}
             if(Time.unscaledTime>=grinderNextFeedback){
@@ -99,6 +110,76 @@ namespace Freezer.Foundation
             second.Body.AddForce(orientation*Vector3.right*.05f,ForceMode.Impulse);
             EmitExpandedGrinderSparks(surface,disc.forward);Feedback(.24f);Tell("Metal cut.");RecordWorkshopPractice("grinder");
         }
+        void AddGrinderDiscIndices(Transform disc)
+        {
+            // Small asymmetric paint stripes on both faces make rotation visible without rotating the guard or contact frame.
+            if(!grinderIndexMesh){
+                grinderIndexMesh=new Mesh{name="Abrasive disc index stripes"};
+                grinderIndexMesh.vertices=new[]{
+                    new Vector3(.25f,.54f,-.032f),new Vector3(.42f,.54f,-.019f),new Vector3(.42f,.54f,.026f),new Vector3(.25f,.54f,.041f),
+                    new Vector3(.25f,-.54f,-.032f),new Vector3(.42f,-.54f,-.019f),new Vector3(.42f,-.54f,.026f),new Vector3(.25f,-.54f,.041f)};
+                grinderIndexMesh.triangles=new[]{0,2,1,0,3,2,4,5,6,4,6,7};
+                grinderIndexMesh.RecalculateNormals();
+            }
+            grinderIndexMaterial??=Shaded("Faded abrasive wheel paint",new Color(.69f,.37f,.17f),.16f);
+            var stripes=new GameObject("Abrasive disc index paint");stripes.transform.SetParent(disc,false);
+            stripes.AddComponent<MeshFilter>().sharedMesh=grinderIndexMesh;
+            var renderer=stripes.AddComponent<MeshRenderer>();renderer.sharedMaterial=grinderIndexMaterial;
+            renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        void EnsureGrinderDriveAudio()
+        {
+            if(grinderMotor && grinderLoad)return;
+            const int rate=24000;
+            var motor=new float[rate];var load=new float[rate];var noise=new System.Random(5913);
+            float low=0;
+            for(int i=0;i<rate;i++){
+                float phase=(2f*Mathf.PI/rate)*i;
+                motor[i]=(.28f*Mathf.Sin(247*phase)+.14f*Mathf.Sin(494*phase)+
+                           .10f*Mathf.Sin(988*phase)+.055f*Mathf.Sin(1729*phase))*(.89f+.11f*Mathf.Sin(31*phase));
+                float white=(float)noise.NextDouble()*2f-1f;
+                low=Mathf.Lerp(low,white,.23f);
+                // Taper the random texture very briefly at the wrap, avoiding a click.
+                float taper=Mathf.Clamp01(Mathf.Min(i,rate-1-i)/96f);
+                load[i]=(white*.19f+low*.40f+.065f*Mathf.Sin(653f*phase))*(.76f+.24f*Mathf.Sin(37f*phase))*taper;
+            }
+            grinderMotor=ToolSpeaker("Angle grinder motor");grinderMotor.loop=true;
+            grinderMotor.clip=AudioClip.Create("Angle grinder unloaded motor loop",rate,1,rate,false);
+            grinderMotor.clip.SetData(motor,0);
+            grinderLoad=ToolSpeaker("Angle grinder cutting load");grinderLoad.loop=true;
+            grinderLoad.clip=AudioClip.Create("Angle grinder metal contact loop",rate,1,rate,false);
+            grinderLoad.clip.SetData(load,0);
+        }
+
+        void UpdateGrinderDrive(Vector3 position,bool touching,float dt)
+        {
+            // Stroboscopic visual speed deliberately below the audio shaft rate, so a headset can see movement.
+            if(spinningGrinderDisc && float.IsFinite(dt) && dt>0)
+                spinningGrinderDisc.Rotate(Vector3.up,(touching?570f:820f)*Mathf.Min(dt,.05f),Space.Self);
+            EnsureGrinderDriveAudio();
+            grinderMotor.transform.position=position;
+            grinderMotor.pitch=touching?.83f:1f;grinderMotor.volume=touching?.20f:.23f;
+            if(!grinderMotor.isPlaying)grinderMotor.Play();
+            if(touching){
+                grinderLoad.transform.position=position;grinderLoad.volume=.28f;
+                if(!grinderLoad.isPlaying)grinderLoad.Play();
+            }else if(grinderTouching){
+                grinderLoad.Stop();
+                if(grinderSparks)grinderSparks.Clear();
+            }
+            grinderTouching=touching;
+        }
+
+        void StopExpandedGrinder()
+        {
+            if(grinderMotor && grinderMotor.isPlaying)grinderMotor.Stop();
+            if(grinderLoad && grinderLoad.isPlaying)grinderLoad.Stop();
+            if((poweredGrinder || grinderTouching) && grinderSparks)grinderSparks.Clear();
+            grinderTouching=false;poweredGrinder=null;spinningGrinderDisc=null;
+            grinderWorkpiece=null;grinderContactSeconds=0;
+        }
+
         void AddGrinderScuff(SiteObject piece,Vector3 surface,Vector3 outward,Vector3 preferred)
         {
             // ClosestPoint can equal the query position inside a collider. Wait for a real exterior sample.
@@ -137,6 +218,7 @@ namespace Freezer.Foundation
 
         void ClearGrinderScuffs()
         {
+            StopExpandedGrinder();
             for(int i=0;i<grinderScuffs.Length;i++){
                 if(grinderScuffs[i])Destroy(grinderScuffs[i]);
                 grinderScuffs[i]=null;

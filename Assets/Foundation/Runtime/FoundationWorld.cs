@@ -132,7 +132,7 @@ namespace Freezer.Foundation
             {
                 RefreshXRSubsystems();
                 RefreshHeadReference();
-                if(!HeadInputAvailable(poseReady)){UpdateDrillAudio(null);return;}
+                if(!HeadInputAvailable(poseReady)){UpdateDrillAudio(null);StopExpandedGrinder();ResetWeldContact();return;}
                 UpdateXRHands(right,left);
                 move=leftIsOptical ? default : Stick(left);
                 jumpPressed=rightTracked&&!rightIsOptical&&Digital(right,XR.CommonUsages.primary2DAxisClick);
@@ -188,6 +188,7 @@ namespace Freezer.Foundation
             if(crewTestSide=="rackguest")g=rackSmokeGrip;
 #endif
             if(atTitle){
+                StopExpandedGrinder();ResetWeldContact();
                 bool titleRightDown=rightIsOptical?g:use;
                 bool titleLeftDown=leftIsOptical?lg:toolLeftTrigger;
                 UpdateStationaryTitle(move,titleRightDown && !trigger,titleLeftDown && !leftMenuTrigger,titleRightDown,titleLeftDown);
@@ -220,7 +221,6 @@ namespace Freezer.Foundation
             }
 
             UpdateMenuUI();
-            UpdateStudioIntro();
             if(SpawnPaletteOpen){PlaceSpawnPalette();UpdateMenuUI();}
             bool useLeftPointer=hardwareXR&&!rightTracked&&leftTracked;
             var pointer=useLeftPointer?leftAim:rightAim;
@@ -298,9 +298,17 @@ namespace Freezer.Foundation
                 UpdatePhysicalEraser(held);UpdatePhysicalEraser(leftHeld);
 
                 UpdatePhysicalScrews(activeDrill,activeDrill!=null,Time.deltaTime);
-                UpdatePhysicalWeld(held,!teleportConsumed && (use || opticalUse),Time.deltaTime);
+                var poweredWelder=!teleportConsumed
+                    ?(!hardwareXR || rightTracked) && (use || opticalUse) && held && held.Tool==ToolKind.Welder?held:
+                        leftTracked && toolLeftTrigger && leftHeld && leftHeld.Tool==ToolKind.Welder?leftHeld:null
+                    :null;
+                UpdatePhysicalWeld(poweredWelder,poweredWelder!=null,Time.deltaTime);
             }else{hammerHeadKnown=false;ResetWeldContact();}
-            UpdateExpandedGrinder(held,!menuOpen && !teleportConsumed && (use || opticalUse),Time.deltaTime);
+            var poweredGrinder=!menuOpen && !teleportConsumed
+                ?(!hardwareXR || rightTracked) && (use || opticalUse) && held && held.Tool==ToolKind.AngleGrinder?held:
+                    leftTracked && toolLeftTrigger && leftHeld && leftHeld.Tool==ToolKind.AngleGrinder?leftHeld:null
+                :null;
+            UpdateExpandedGrinder(poweredGrinder,poweredGrinder!=null,Time.deltaTime);
             if(hardwareXR && !menuOpen && !teleportConsumed){
                 var screwdriver=rightTracked && held && held.Tool==ToolKind.Screwdriver?held:
                     leftTracked && leftHeld && leftHeld.Tool==ToolKind.Screwdriver?leftHeld:null;
@@ -388,7 +396,7 @@ namespace Freezer.Foundation
                 rightAim.SetPositionAndRotation(eyes.position,eyes.rotation);
                 rightAnchor.SetPositionAndRotation(eyes.position,eyes.rotation);
             }
-            UpdateMenuUI();UpdateStudioIntro();ScrollUpdateHistory(scroll);
+            UpdateMenuUI();ScrollUpdateHistory(scroll);
             if(IsMainMenuOpen()){
                 var mainHit=rightTracked?Aim(new Ray(rightAim.position,rightAim.forward)):null;
                 var altHit=leftTracked?Aim(new Ray(leftAim.position,leftAim.forward)):null;

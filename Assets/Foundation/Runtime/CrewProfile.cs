@@ -10,7 +10,6 @@ namespace Freezer.Foundation
     {
         const string CrewNamePref="Foundation.Profile.Name", CrewKeyPref="Foundation.Profile.Key", CrewPendingPref="Foundation.Profile.Pending";
         const string RelayVersionHelp="The multiplayer server is still on the older beta. Try again after the server is updated.";
-        const string RelayUnavailableHelp="The online server could not be reached. Check your connection and try again.";
         float crewRelayUpgradeUntil;
         bool CrewRelayNeedsUpgrade=>CrewTime<crewRelayUpgradeUntil;
         string crewPlayerName="",crewPlayerKey="",crewNameInput="",crewProfileMessage="";
@@ -140,7 +139,7 @@ namespace Freezer.Foundation
             if(crewProfileWire!=null)return;
             if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var address) ||
                !(address.Scheme=="wss" || (address.Scheme=="ws" && address.IsLoopback))) {
-                crewProfileMessage="Online service is unavailable.";DrawMenuPage();return;
+                crewProfileMessage="This build has no username server configured.";DrawMenuPage();return;
             }
             crewRecovering=recover;pendingCrewSecret=LocalCrewRecoveryKey();
             if(!SafeCrewCredential(pendingCrewSecret)){
@@ -193,7 +192,7 @@ namespace Freezer.Foundation
                     crewProfileMessage=e is ProfileRequestRejected rejected
                         ? (wasRecovering && rejected.ServerMessage.StartsWith("Profile not found",StringComparison.Ordinal)
                             ?"No online profile was saved on this headset. Choose a username to continue.":rejected.ServerMessage)
-                        : RelayUnavailableHelp;
+                        : RelayWire.ExplainFailure(e,"username server",Application.internetReachability!=NetworkReachability.NotReachable);
                 }
                 if(IsMainMenuOpen())DrawMenuPage();
             }
@@ -241,7 +240,7 @@ namespace Freezer.Foundation
                 if(crewProfileWire!=null || CrewTime<crewVerifyAt)return;
                 if(!Uri.TryCreate(RelayAddress(),UriKind.Absolute,out var address) ||
                    !(address.Scheme=="wss" || (address.Scheme=="ws" && address.IsLoopback))){
-                    InvalidateCrewEntitlement();crewVerifyAt=CrewTime+45f;return;
+                    InvalidateCrewEntitlement();crewVerifyAt=CrewTime+45f;crewProfileMessage="This build has no username server configured.";if(atTitle && IsMainMenuOpen())DrawMenuPage();return;
                 }
                 crewVerificationWire=new RelayWire(address);crewVerificationSent=false;crewVerificationDeadline=CrewTime+10f;
             }
@@ -274,7 +273,7 @@ namespace Freezer.Foundation
                 }else{
                     crewVerifyAt=CrewTime+45f;
                     crewLookupMissing=e is ProfileRequestRejected missing && missing.ServerMessage.StartsWith("Profile not found",StringComparison.Ordinal);
-                    crewProfileMessage=crewLookupMissing?"This headset has no active online profile. Choose a username to continue.":RelayUnavailableHelp;
+                    crewProfileMessage=crewLookupMissing?"This headset has no active online profile. Choose a username to continue.":e is ProfileRequestRejected refusedProfile?refusedProfile.ServerMessage:RelayWire.ExplainFailure(e,"username server",Application.internetReachability!=NetworkReachability.NotReachable);
                 }
                 crewVerificationWire.Dispose();crewVerificationWire=null;
                 if(IsMainMenuOpen() && (atTitle || crewProfileOpen || formerStaff))DrawMenuPage();

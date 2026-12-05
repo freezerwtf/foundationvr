@@ -35,7 +35,7 @@ namespace Freezer.Foundation
         bool canLand,menuTeleportEnabled;
         bool virtualCrouched,jumpQueued,jumpHeld,crouchHeld;
         float virtualCrouchOffset;
-        const float WorkshopJumpSpeed=2.5f;
+        const float WorkshopJumpSpeed=2.65f;
 
         void UpdateJumpAndCrouch(bool jumpPressed,bool crouchPressed)
         {

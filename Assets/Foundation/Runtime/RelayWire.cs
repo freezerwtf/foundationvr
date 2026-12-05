@@ -24,11 +24,29 @@ namespace Freezer.Foundation
         internal sealed class RelayClosedException : IOException
         {
             public readonly bool UnsupportedVersion;
-            public RelayClosedException(WebSocketCloseStatus? status,string reason):base("Relay closed connection")
+            public readonly string KnownReason;
+            public RelayClosedException(WebSocketCloseStatus? status,string reason):base("Online connection closed")
             {
-                // Preserve only the recognized protocol signal; do not surface external text.
-                UnsupportedVersion=status==WebSocketCloseStatus.PolicyViolation &&
-                    string.Equals(reason,"Unsupported version",StringComparison.Ordinal);
+                // Match only documented status reasons. Do not surface untrusted wire text.
+                UnsupportedVersion=status==WebSocketCloseStatus.PolicyViolation && reason=="Unsupported version";
+                KnownReason=status switch {
+                    WebSocketCloseStatus.PolicyViolation=>reason switch {
+                        "Handshake timeout"=>"The server did not finish connecting in time. Try again.",
+                        "Player profile required"=>"Your online username could not be verified. Return to the main menu and try again.",
+                        "Rooms are full. Try again later."=>"The multiplayer server is full. Try again shortly.",
+                        "Invalid invite"=>"That join code is not valid. Enter the six characters shown by the host.",
+                        "Invite unavailable"=>"That world is not accepting joins. Check the code and ask the host to open the world.",
+                        "Room full" or "Room session limit"=>"That world is full. Ask the host when a space is free.",
+                        "This account is already in the room"=>"Your account is already in that world on another headset.",
+                        "Invalid session" or "Session unavailable" or "Session revoked"=>"That multiplayer session is no longer available. Join again with the current code.",
+                        "Rate limit" or "Too many join attempts"=>"Too many requests. Wait a minute and try again.",
+                        _=>"The server declined the connection. Check for a game update and try again."
+                    },
+                    WebSocketCloseStatus.MessageTooBig=>"The server rejected oversized game data. Rejoin or update the game.",
+                    WebSocketCloseStatus.InternalServerError=>"The server encountered a problem. Try again shortly.",
+                    WebSocketCloseStatus.EndpointUnavailable=>"The server is restarting or unavailable. Try again shortly.",
+                    _=>null
+                };
             }
         }
         internal static bool IsVersionMismatch(Exception error)
@@ -36,6 +54,38 @@ namespace Freezer.Foundation
             for(var current=error;current!=null;current=current.InnerException)
                 if(current is RelayClosedException close && close.UnsupportedVersion)return true;
             return false;
+        }
+        internal static string ExplainFailure(Exception error,string service,bool networkAvailable,bool connected=false)
+        {
+            if(!networkAvailable)return "No internet connection. Connect your headset to Wi-Fi and try again.";
+            for(var e=error;e!=null;e=e.InnerException){
+                if(e is RelayClosedException closed && !string.IsNullOrEmpty(closed.KnownReason))return closed.KnownReason;
+                if(e is TimeoutException)return $"The {service} timed out. Check your Wi-Fi and try again.";
+                if(e is System.Security.Authentication.AuthenticationException)
+                    return $"A secure connection to the {service} could not be verified. Check your headset date and network.";
+                if(e is System.Net.Sockets.SocketException socket){
+                    switch(socket.SocketErrorCode){
+                        case System.Net.Sockets.SocketError.HostNotFound:
+                        case System.Net.Sockets.SocketError.TryAgain:
+                        case System.Net.Sockets.SocketError.NoData:
+                            return $"The network could not find the {service}. Check Wi-Fi and try again.";
+                        case System.Net.Sockets.SocketError.NetworkUnreachable:
+                        case System.Net.Sockets.SocketError.HostUnreachable:
+                        case System.Net.Sockets.SocketError.NetworkDown:
+                            return $"Your network has no route to the {service}. Check your Wi-Fi.";
+                        case System.Net.Sockets.SocketError.ConnectionRefused:
+                            return $"The {service} refused the connection. Try again shortly.";
+                        case System.Net.Sockets.SocketError.TimedOut:
+                            return $"The {service} timed out. Check your Wi-Fi and try again.";
+                        case System.Net.Sockets.SocketError.ConnectionReset:
+                        case System.Net.Sockets.SocketError.ConnectionAborted:
+                            return $"The network connection to the {service} was interrupted. Try again.";
+                    }
+                }
+                if(e is InvalidDataException)return $"The {service} returned unexpected data. Check for a game update.";
+            }
+            return connected?$"The connection to the {service} was interrupted. Try again.":
+                $"The {service} did not answer. Check your Wi-Fi or try again shortly.";
         }
         void RememberFailure(Exception error)
         {
